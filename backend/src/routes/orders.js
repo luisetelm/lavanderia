@@ -47,6 +47,7 @@ export default async function (fastify, opts) {
                 fechaLimite: p.fechaLimite.toISOString().slice(0, 10),
                 fechaLimiteElegida: p.fechaLimiteElegida,
                 suplementoUrgencia: p.suplementoUrgencia,
+                promocion: p.promocion,
             });
         } catch (e) {
             if (e.statusCode) return reply.status(e.statusCode).send({error: e.message});
@@ -370,6 +371,10 @@ export default async function (fastify, opts) {
                 color: l.color || null,
                 annotations: l.annotations ? (typeof l.annotations === 'string' ? JSON.parse(l.annotations) : l.annotations) : [],
                 productName: l.customName || l.product?.name || '',
+                // Precio ajustado o de promoción (sql/035, sql/041): el ticket lo enseña
+                priceOriginal: l.priceOriginal ?? null,
+                priceNote: l.priceNote || null,
+                promotionId: l.promotionId ?? null,
                 // Igual que en GET /:id: el TPV recibe estos pedidos como
                 // initialOrder, así que sin estos campos las líneas anuladas
                 // parecerían activas (se podrían volver a anular, y no saldrían
@@ -773,7 +778,7 @@ export default async function (fastify, opts) {
                     voidedAt: true,
                     voidReason: true,
                     // Prenda fuera de catálogo y precio ajustado (sql/035)
-                    customName: true, priceOriginal: true, priceNote: true,
+                    customName: true, priceOriginal: true, priceNote: true, promotionId: true,
                     itinerary: { select: { id: true, name: true } },
                     product: {
                         select: {id: true, name: true, basePrice: true, serviceOptions: true, labelCount: true, printWashLabel: true}
@@ -1315,7 +1320,7 @@ export default async function (fastify, opts) {
                             invoicedInId: true,
                             voidedAt: true,
                             voidReason: true,
-                            customName: true, priceOriginal: true, priceNote: true,
+                            customName: true, priceOriginal: true, priceNote: true, promotionId: true,
                             itinerary: { select: { id: true, name: true } },
                             product: {
                                 select: {id: true, name: true, basePrice: true, serviceOptions: true, labelCount: true, printWashLabel: true,
@@ -1421,6 +1426,9 @@ export default async function (fastify, opts) {
                     color: l.color || null,
                     annotations: l.annotations ? (typeof l.annotations === 'string' ? JSON.parse(l.annotations) : l.annotations) : [],
                     productName: l.customName || l.product?.name || '',
+                    priceOriginal: l.priceOriginal ?? null,
+                    priceNote: l.priceNote || null,
+                    promotionId: l.promotionId ?? null,
                     // Estado de facturación y anulación, para el modal de ajuste.
                     invoicedInId: l.invoicedInId != null ? String(l.invoicedInId) : null,
                     voidedAt: l.voidedAt || null,

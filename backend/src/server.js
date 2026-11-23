@@ -23,6 +23,7 @@ import qzRoutes from './routes/qz.js';
 import printJobsRoutes from './routes/printJobs.js';
 import campaignsRoutes from './routes/campaigns.js';
 import clientPricesRoutes from './routes/clientPrices.js';
+import promotionsRoutes from './routes/promotions.js';
 import publicRoutes from './routes/public.js';
 import fastifyStatic from '@fastify/static';import multipart from '@fastify/multipart';
 import path from 'path';
@@ -117,6 +118,7 @@ app.register(itineraryRoutes, {prefix: '/api/itineraries'});
 app.register(qzRoutes, {prefix: '/api/qz'});
 app.register(printJobsRoutes, {prefix: '/api/print-jobs'});
 app.register(campaignsRoutes, {prefix: '/api/campaigns'});
+app.register(promotionsRoutes, {prefix: '/api/promotions'}); // promociones por tramos (sql/041)
 app.register(publicRoutes, {prefix: '/api/public'}); // sin token: precios para la web pública
 
 // Servir la carpeta de PDFs de facturas de forma pública

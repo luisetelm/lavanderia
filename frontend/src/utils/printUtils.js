@@ -284,6 +284,12 @@ export async function printSaleTicket(order, products = [], options = {}) {
                 detailHtml += `<div style="font-size:9px;color:#666;margin-left:12px;">📷 ${receiptPhotos.length} foto${receiptPhotos.length > 1 ? 's' : ''} adjunta${receiptPhotos.length > 1 ? 's' : ''}</div>`;
             }
 
+            // Promoción (sql/041): el precio ya la lleva; se enseña lo que costaba
+            if (l.promotionId && l.priceNote) {
+                const antes = l.priceOriginal != null ? ` (antes ${(l.priceOriginal * l.quantity).toFixed(2)}€)` : '';
+                detailHtml = `<div style="font-size:9px;margin-left:12px;">${l.priceNote}${antes}</div>` + detailHtml;
+            }
+
             return `<div class="producto-linea">
                 <span class="cantidad">${l.quantity}x</span>
                 <span class="nombre">${name}</span>

@@ -3,6 +3,7 @@ import ProductList from '../ProductList.jsx';
 import DraftLines from '../DraftLines.jsx';
 import {useDraftOrder} from '../../hooks/useDraftOrder.js';
 import {TIPOS_FUERA_CATALOGO} from '../../utils/fueraCatalogo.js';
+import {textoPromocion} from '../../utils/promocion.js';
 
 const leerPrecio = (t) => {
     const n = Number(String(t).replace(',', '.').trim());
@@ -129,7 +130,7 @@ export default function PosPrendas({products, itineraries, genericos = [], error
                 <ProductList products={products} searchProduct={searchProduct}
                              setSearchProduct={setSearchProduct} onAdd={anadir}
                              itineraries={itineraries} cartCounts={cartCounts}
-                             agreedPriceFor={draft.agreedPriceFor}/>
+                             agreedPriceFor={draft.agreedPriceFor} promoIds={draft.promocion?.productos}/>
             </section>
 
             {/* ── Prendas del pedido ── */}
@@ -142,6 +143,11 @@ export default function PosPrendas({products, itineraries, genericos = [], error
                         <span className="pos-title-right">Color, cantidad, precio, nota o foto de cada prenda</span>
                     )}
                 </h4>
+                {draft.promocion && draft.cart.length > 0 && (
+                    <div className={`pos-promo ${draft.promocion.pctAplicado > 0 ? 'is-on' : ''}`}>
+                        <span uk-icon="icon: tag; ratio: 0.7"></span> {textoPromocion(draft.promocion)}
+                    </div>
+                )}
                 <DraftLines theme="light" emptyText="Aún no hay prendas. Añádelas pulsando en el catálogo de productos."/>
                 {draft.cart.length > 0 && (
                     <div className="pos-cart-foot">

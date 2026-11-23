@@ -150,6 +150,8 @@ model OrderLine {
   priceOriginal  Float?   @map("price_original")
   priceNote      String?  @map("price_note") @db.VarChar(200)
   workloadWeight Float?   @map("workload_weight")
+  // Promoción de la que salió el precio de la línea (sql/041); escalar, como invoicedInId.
+  promotionId    Int?     @map("promotion_id")
   // Itinerario de esta prenda: lo propone el producto y se puede cambiar después (sql/036).
   itineraryId    Int?       @map("itinerary_id")
   itinerary      Itinerary? @relation(fields: [itineraryId], references: [id])
@@ -802,4 +804,31 @@ model TicketCode {
   order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
 
   @@map("ticket_code")
+}
+
+// Promoción por tramos sobre productos seleccionados (sql/041, utils/promociones.js).
+model Promotion {
+  id                Int                @id @default(autoincrement())
+  name              String             @db.VarChar(80)
+  startsOn          DateTime           @map("starts_on") @db.Date
+  endsOn            DateTime           @map("ends_on") @db.Date // ambos días incluidos
+  active            Boolean            @default(true)
+  tiers             Json               // [{min, pct}]
+  countMode         String             @default("units") @map("count_mode") @db.VarChar(10) // units | products
+  includeBigClients Boolean            @default(false) @map("include_big_clients")
+  createdBy         Int?               @map("created_by")
+  createdAt         DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime           @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  products          PromotionProduct[]
+
+  @@map("promotion")
+}
+
+model PromotionProduct {
+  promotionId Int       @map("promotion_id")
+  productId   Int       @map("product_id")
+  promotion   Promotion @relation(fields: [promotionId], references: [id], onDelete: Cascade)
+
+  @@id([promotionId, productId])
+  @@map("promotion_product")
 }

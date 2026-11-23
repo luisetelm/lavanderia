@@ -153,7 +153,7 @@ function PrecioLinea({c, tarifa, onApply, onClear, onClose}) {
 
 export default function DraftLines({theme = 'light', emptyText = null}) {
     const {
-        cart, discount, getPriceForItem, agreedPriceFor,
+        cart, discount, getPriceForItem, agreedPriceFor, promoPctFor,
         updateQuantity, removeFromCart, updateLineNotes, addLinePhoto, removeLinePhoto,
         splitLine, toggleOptionalStep, setLineItinerary, setLineColor, setLinePrice,
     } = useDraftOrder();
@@ -183,6 +183,7 @@ export default function DraftLines({theme = 'light', emptyText = null}) {
                 const ajustado = !c.fueraCatalogo && c.precioManual !== null && c.precioManual !== undefined;
                 const baseTotal = Number(c.basePrice) * c.quantity;
                 const pactado = agreedPriceFor(c.productId) !== null;
+                const promoPct = promoPctFor(c); // promoción vigente aplicada a esta prenda
                 const hasDetail = c.notes || (c.photos && c.photos.length > 0);
                 const optionalSteps = c.availableOptionalSteps || [];
                 const isOpen = openLineId === c.lineId;
@@ -238,6 +239,11 @@ export default function DraftLines({theme = 'light', emptyText = null}) {
                                     <>
                                         <s>{(tarifa * c.quantity).toFixed(2)}</s>
                                         <em className="dl-agreed is-adjusted" title={c.motivoPrecio || 'Precio ajustado'}>ajustado</em>
+                                    </>
+                                ) : promoPct > 0 ? (
+                                    <>
+                                        <s>{(getPriceForItem(c, {sinPromo: true}) * c.quantity).toFixed(2)}</s>
+                                        <em className="dl-agreed is-promo" title="Promoción vigente">−{promoPct} %</em>
                                     </>
                                 ) : (
                                     <>

@@ -220,4 +220,5 @@
 .dl-chip.is-primary { background: var(--tyb-primary); border-color: var(--tyb-primary); color: var(--tyb-primary-foreground); font-weight: 600; }
 .dl-chip:disabled { opacity: .45; cursor: not-allowed; }
 .dl-agreed.is-adjusted { color: var(--tyb-warning); }
+.dl-agreed.is-promo { background: var(--tyb-primary); color: var(--tyb-primary-foreground); font-size: 0.65rem; }
 .dl-price-note { padding: 0 4px 4px; font-size: 0.7rem; color: var(--tyb-warning); }

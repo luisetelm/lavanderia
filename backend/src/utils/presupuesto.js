@@ -1,5 +1,5 @@
-// Presupuesto de un pedido: líneas valoradas, fecha límite y suplemento de
-// urgencia, sin guardar nada.
+// Presupuesto de un pedido: líneas valoradas, promoción vigente, fecha límite
+// y suplemento de urgencia, sin guardar nada.
 //
 // Es el mismo cálculo que hace POST /api/orders al crear el pedido; el alta lo
 // usa tal cual y POST /api/orders/quote lo devuelve sin crear nada (lo usa el
@@ -9,6 +9,7 @@
 // ruta los devuelva al cliente sin más.
 
 import {calcularLinea, preciosPactadosVigentes} from './precioLinea.js';
+import {promocionVigente, aplicarPromocion} from './promociones.js';
 import {getDayInfo, nextWorkingDay, ymd, addDays} from './workCalendar.js';
 import {
     calcularFechaSugerida, cargaDeLineas, leerSuplementoUrgencia, productoSuplementoUrgencia,
@@ -25,7 +26,7 @@ const error400 = (message) => Object.assign(new Error(message), {statusCode: 400
  * @param {Array} opts.lines          [{productId, variantId?, quantity}]
  * @param {string|null} opts.fechaLimiteRaw  'YYYY-MM-DD' o null (se propone una)
  * @param {boolean} opts.sinSuplemento  true exime del suplemento de urgencia
- * @returns {Promise<{lineCreates: Array, lineas: Array, total: number, fechaLimite: Date, fechaLimiteElegida: boolean, suplementoUrgencia: object|null}>}
+ * @returns {Promise<{lineCreates: Array, lineas: Array, total: number, fechaLimite: Date, fechaLimiteElegida: boolean, suplementoUrgencia: object|null, promocion: object|null}>}
  */
 export async function calcularPresupuesto(prisma, {client, lines, fechaLimiteRaw, sinSuplemento}) {
     if (!lines || !Array.isArray(lines) || lines.length === 0) {
@@ -109,6 +110,20 @@ export async function calcularPresupuesto(prisma, {client, lines, fechaLimiteRaw
         });
     }
 
+    // Promoción vigente (sql/041): % por tramos según cuántas prendas del
+    // pedido son de productos seleccionados, aplicado sólo a esas líneas. Va
+    // antes del suplemento de urgencia, que se calcula sobre lo ya descontado.
+    const {promocion, cambios} = aplicarPromocion(await promocionVigente(prisma), client, lineas);
+    cambios.forEach((c, i) => {
+        if (!c) return;
+        total += c.totalPrice - lineCreates[i].totalPrice;
+        Object.assign(lineCreates[i], c);
+        Object.assign(lineas[i], {
+            unitPrice: c.unitPrice, discount: c.discount, totalPrice: c.totalPrice,
+            origenPrecio: 'promocion', precioTarifa: c.priceOriginal, promocion: c.priceNote,
+        });
+    });
+
     // Fecha límite: si viene, se parsea; si no, se propone (una semana vista
     // saltando a un día abierto según horario y festivos).
     const defaultFechaLimite = async () => {
@@ -186,5 +201,5 @@ export async function calcularPresupuesto(prisma, {client, lines, fechaLimiteRaw
         }
     }
 
-    return {lineCreates, lineas, total, fechaLimite, fechaLimiteElegida: !!fechaLimiteRaw, suplementoUrgencia};
+    return {lineCreates, lineas, total, fechaLimite, fechaLimiteElegida: !!fechaLimiteRaw, suplementoUrgencia, promocion};
 }

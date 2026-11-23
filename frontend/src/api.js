@@ -311,6 +311,28 @@ export function endClientPrice(token, clientId, priceId) {
     return request(`/users/${clientId}/prices/${priceId}`, token, {method: 'DELETE'});
 }
 
+// ── Promociones por tramos (docs/promociones.md) ──
+
+// La que se aplica hoy, para enseñar el descuento en el TPV: { promocion } (null si no hay)
+export function fetchActivePromotion(token) {
+    return request('/promotions/active', token);
+}
+
+// Todas, con estado y resultado: { hoy, promociones: [...] } (admin)
+export function fetchPromotions(token) {
+    return request('/promotions', token);
+}
+
+export function savePromotion(token, {id, ...data}) {
+    return request(id ? `/promotions/${id}` : '/promotions', token, {
+        method: id ? 'PUT' : 'POST', body: JSON.stringify(data),
+    });
+}
+
+export function deletePromotion(token, id) {
+    return request(`/promotions/${id}`, token, {method: 'DELETE'});
+}
+
 // Historial global de inicios de sesión (solo admin)
 export function fetchLoginLogs(token, { page = 0, size = 50, success } = {}) {
     const params = new URLSearchParams({ page, size });

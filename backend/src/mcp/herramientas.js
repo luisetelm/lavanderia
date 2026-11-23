@@ -47,7 +47,9 @@ function lineaCompacta(l) {
     return {
         id: l.id,
         producto: l.productName || l.customName || l.product?.name || `producto ${l.productId}`,
-        ...(l.priceNote ? {precioAjustado: {tarifa: l.priceOriginal, motivo: l.priceNote}} : {}),
+        ...(l.priceNote ? (l.promotionId
+            ? {promocion: {tarifa: l.priceOriginal, nombre: l.priceNote}}
+            : {precioAjustado: {tarifa: l.priceOriginal, motivo: l.priceNote}}) : {}),
         productoId: l.productId,
         varianteId: l.variantId || null,
         cantidad: l.quantity,
@@ -544,7 +546,7 @@ export const HERRAMIENTAS = [
     {
         nombre: 'presupuestar_pedido',
         titulo: 'Presupuestar un pedido (sin guardar)',
-        descripcion: 'Calcula lo que costaría un pedido sin crearlo: precio de cada línea con la regla real (pactado > gran cliente > público, descuento del cliente), la fecha de entrega (la indicada o la propuesta por el calendario) y el suplemento de urgencia si la fecha adelanta la sugerida. Úsalo siempre antes de crear_pedido para enseñar el total y pedir confirmación.',
+        descripcion: 'Calcula lo que costaría un pedido sin crearlo: precio de cada línea con la regla real (pactado > gran cliente > público, descuento del cliente), la promoción vigente si la hay (descuento por tramos sobre productos seleccionados, ya incluido en el precio de la línea), la fecha de entrega (la indicada o la propuesta por el calendario) y el suplemento de urgencia si la fecha adelanta la sugerida. Úsalo siempre antes de crear_pedido para enseñar el total y pedir confirmación.',
         soloLectura: true,
         esquema: {
             clienteId: z.number().int().optional().describe('Cliente; sin él se usan precios públicos'),
@@ -568,7 +570,12 @@ export const HERRAMIENTAS = [
                 lineas: q.lineas.map(l => ({
                     producto: l.productName, cantidad: l.quantity, precioUnitario: l.unitPrice,
                     origenPrecio: l.origenPrecio, descuentoPct: l.discount, total: l.totalPrice,
+                    ...(l.promocion ? {promocion: l.promocion, precioTarifa: l.precioTarifa} : {}),
                 })),
+                promocion: q.promocion ? {
+                    nombre: q.promocion.name, porcentaje: `${q.promocion.pct}%`,
+                    prendasEnPromocion: q.promocion.cuenta, ahorro: eur(q.promocion.ahorro),
+                } : null,
                 total: q.total,
                 ivaIncluido: true,
                 fechaEntrega: q.fechaLimite,

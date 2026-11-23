@@ -1,5 +1,6 @@
 import React, { createContext, useState, useEffect, useCallback, useMemo } from 'react';
-import { fetchEffectivePrices } from '../api.js';
+import { fetchEffectivePrices, fetchActivePromotion } from '../api.js';
+import { estadoPromocion, centimos } from '../utils/promocion.js';
 
 export const DraftOrderContext = createContext(null);
 
@@ -95,6 +96,23 @@ export function DraftOrderProvider({ children, token }) {
     // por adelantarla. No se persiste: lo vuelve a mandar el servidor al cargar.
     // urgency: { pctPerDay, maxPct }; daysAheadByDate: días laborables que adelanta cada fecha cargada
     const [calendarInfo, setCalendarInfo] = useState({ suggestedDate: null, urgency: { pctPerDay: 0, maxPct: 0 }, daysAheadByDate: {} });
+
+    // Promoción vigente (sql/041). No se persiste: se pide al cargar y cada vez
+    // que empieza un pedido, porque el TPV pasa días abierto y la promoción
+    // puede empezar o cambiar entretanto.
+    const [promoVigente, setPromoVigente] = useState(null);
+    const hayCarrito = (state.cart || []).length > 0;
+    useEffect(() => {
+        if (!token) return undefined;
+        let vigente = true;
+        fetchActivePromotion(token)
+            .then((r) => { if (vigente) setPromoVigente(r?.promocion || null); })
+            .catch((e) => {
+                // Sin ella el carrito enseña la tarifa; el backend la aplica igualmente.
+                console.warn('No se pudo cargar la promoción vigente', e);
+            });
+        return () => { vigente = false; };
+    }, [token, hayCarrito]);
 
     // Persistir (excluyendo fotos dataUrl — demasiado grandes)
     useEffect(() => {
@@ -381,9 +399,25 @@ export function DraftOrderProvider({ children, token }) {
         return pactado ? Number(pactado.price) : null;
     }, [state.selectedUser, state.clientPrices, state.clientPricesFor]);
 
-    // Replica la regla del backend (utils/precioLinea.js) sólo para mostrar
-    // importes; el precio que se guarda lo calcula siempre el backend.
-    const getPriceForItem = useCallback((item) => {
+    // Promoción para este pedido: cuántas prendas entran, qué % les toca y
+    // cuánto falta para el tramo siguiente (utils/promocion.js). null si no hay
+    // promoción o al cliente no le corresponde.
+    const promocion = useMemo(
+        () => estadoPromocion(promoVigente, state.cart, state.selectedUser, (id) => agreedPriceFor(id) !== null),
+        [promoVigente, state.cart, state.selectedUser, agreedPriceFor]
+    );
+
+    // % de la promoción que se aplica a una línea (0 si no entra o si el
+    // descuento del cliente es igual o mayor: no se acumulan, gana el mayor).
+    const promoPctFor = useCallback(
+        (item) => (promocion && promocion.entra(item) ? promocion.pctAplicado : 0),
+        [promocion]
+    );
+
+    // Replica la regla del backend (utils/precioLinea.js y utils/promociones.js)
+    // sólo para mostrar importes; el precio que se guarda lo calcula siempre el
+    // backend. { sinPromo: true } da el precio que tendría sin la promoción.
+    const getPriceForItem = useCallback((item, { sinPromo = false } = {}) => {
         // Precio puesto a mano (ajustado o fuera de catálogo): es el final.
         if (item.precioManual !== null && item.precioManual !== undefined) return Number(item.precioManual);
         // El precio pactado es el precio final: sin descuento del cliente.
@@ -398,12 +432,16 @@ export function DraftOrderProvider({ children, token }) {
             ? Number(item.bigClientPrice)
             : Number(item.basePrice);
 
+        // Promoción: sobre la tarifa, en vez del descuento del cliente
+        const promoPct = sinPromo ? 0 : promoPctFor(item);
+        if (promoPct > 0) return centimos(price * (1 - promoPct / 100));
+
         if (!isNaN(discountPct) && discountPct > 0) {
             const factor = Math.max(0, Math.min(100, discountPct));
             price = price * (1 - factor / 100);
         }
         return price;
-    }, [state.selectedUser, agreedPriceFor]);
+    }, [state.selectedUser, agreedPriceFor, promoPctFor]);
 
     const total = useMemo(() =>
         (state.cart || []).reduce((sum, item) => sum + getPriceForItem(item) * item.quantity, 0),
@@ -482,7 +520,7 @@ export function DraftOrderProvider({ children, token }) {
         clearDraft,
         updateLineNotes, addLinePhoto, removeLinePhoto, splitLine,
         toggleOptionalStep, setLineItinerary, setLineColor,
-        getPriceForItem, agreedPriceFor,
+        getPriceForItem, agreedPriceFor, promocion, promoPctFor,
         total, itemCount, clientName, discount, isActive,
         calendarInfo, setCalendarInfo, suplementoUrgencia, totalConSuplemento,
         bannerHeight, setBannerHeight,
@@ -490,7 +528,7 @@ export function DraftOrderProvider({ children, token }) {
         setFechaLimite, setObservaciones, setSinSuplemento, setPaso, clearDraft,
         updateLineNotes, addLinePhoto, removeLinePhoto, splitLine,
         toggleOptionalStep, setLineItinerary, setLineColor,
-        getPriceForItem, agreedPriceFor, total, itemCount, clientName, discount, isActive,
+        getPriceForItem, agreedPriceFor, promocion, promoPctFor, total, itemCount, clientName, discount, isActive,
         calendarInfo, suplementoUrgencia, totalConSuplemento, bannerHeight]);
 
     return (

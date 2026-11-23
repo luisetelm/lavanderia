@@ -84,3 +84,6 @@
     text-transform: uppercase;
     vertical-align: middle;
 }
+
+/* Producto de la promoción vigente (sql/041) */
+.pl-item-agreed.is-promo { background: var(--tyb-primary); color: var(--tyb-primary-foreground); }

@@ -909,7 +909,7 @@ export default function PaymentSection({token, orderId, onPaid, initialOrder = n
                         {/* Precio cambiado al picar el pedido (sql/035): tarifa y motivo */}
                         {l.priceNote && (
                             <div style={{fontSize: 11, color: '#92400e', marginBottom: 4}}>
-                                Precio ajustado{l.priceOriginal != null ? ` (tarifa ${formatEUR(l.priceOriginal)})` : ''}: {l.priceNote}
+                                {l.promotionId ? 'Promoción' : 'Precio ajustado'}{l.priceOriginal != null ? ` (tarifa ${formatEUR(l.priceOriginal)})` : ''}: {l.priceNote}
                             </div>
                         )}
 

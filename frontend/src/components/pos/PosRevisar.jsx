@@ -31,7 +31,7 @@ function Bloque({titulo, paso, falta, onIrA, children}) {
 // validarlo, con un «Cambiar» en cada bloque que lleva a su paso.
 export default function PosRevisar({onIrA}) {
     const draft = useDraftOrder();
-    const {cart, selectedUser, clientName, fechaLimite, observaciones, suplementoUrgencia, discount, totalConSuplemento} = draft;
+    const {cart, selectedUser, clientName, fechaLimite, observaciones, suplementoUrgencia, discount, totalConSuplemento, promocion} = draft;
     const telefono = telefonoCliente(draft);
     const telefonoOk = esTelefonoValido(telefono);
 
@@ -66,6 +66,7 @@ export default function PosRevisar({onIrA}) {
                                         {c.notes && <span className="pos-rev-meta"> · «{c.notes}»</span>}
                                         {c.motivoPrecio && <span className="pos-rev-warn"> · precio ajustado: {c.motivoPrecio}</span>}
                                         {c.fueraCatalogo && <span className="pos-rev-meta"> · fuera de catálogo</span>}
+                                        {draft.promoPctFor(c) > 0 && <span className="pos-rev-meta"> · {promocion.name} −{draft.promoPctFor(c)} %</span>}
                                     </span>
                                     <span className="pos-rev-price">{formatEUR(draft.getPriceForItem(c) * c.quantity)}</span>
                                 </li>
@@ -101,6 +102,7 @@ export default function PosRevisar({onIrA}) {
             </div>
 
             <div className="pos-rev-total">
+                {promocion?.pctAplicado > 0 && <span className="pos-cart-dto pos-cart-promo">{promocion.name} −{promocion.pctAplicado} %</span>}
                 {discount > 0 && <span className="pos-cart-dto">−{discount}% dto.</span>}
                 <span>Total</span>
                 <span className="pos-cart-total">{formatEUR(totalConSuplemento)}</span>

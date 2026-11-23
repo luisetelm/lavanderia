@@ -3,8 +3,9 @@ import './ProductList.css';
 
 // Catálogo de productos del POS: filtros por itinerario, buscador y rejilla.
 // `cartCounts` = { [productId]: unidades ya en el pedido } para marcar las tarjetas.
+// `promoIds` = Set con los productos de la promoción vigente (o null): se marcan con «promo».
 // `agreedPriceFor(productId)` = precio pactado del cliente elegido o null; si lo hay, se enseña en lugar del normal.
-export default function ProductList({products, searchProduct, setSearchProduct, onAdd, itineraries = [], cartCounts = {}, agreedPriceFor = null}) {
+export default function ProductList({products, searchProduct, setSearchProduct, onAdd, itineraries = [], cartCounts = {}, agreedPriceFor = null, promoIds = null}) {
     const [itineraryFilter, setItineraryFilter] = useState(null); // null = todos
 
     // Itinerarios que realmente usa algún producto
@@ -77,6 +78,7 @@ export default function ProductList({products, searchProduct, setSearchProduct, 
                                     <span className="pl-item-price">
                                         {Number(pactado ?? p.basePrice).toFixed(2)} €
                                         {pactado !== null && <em className="pl-item-agreed" title="Precio pactado con este cliente">pactado</em>}
+                                        {pactado === null && promoIds?.has(p.id) && <em className="pl-item-agreed is-promo" title="Producto en promoción">promo</em>}
                                     </span>
                                     {itin && <span className="pl-item-itin">{itin}</span>}
                                     {inCart > 0 && <span className="pl-item-count" title="Unidades en el pedido">{inCart}</span>}

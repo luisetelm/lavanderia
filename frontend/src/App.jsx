@@ -24,6 +24,7 @@ import Stats from './pages/Stats.jsx';
 import WorkerPerformance from './pages/WorkerPerformance.jsx';
 import LoginLogs from './pages/LoginLogs.jsx';
 import Campaigns from './pages/Campaigns.jsx';
+import Promotions from './pages/Promotions.jsx';
 import WhatsAppTemplates from './pages/WhatsAppTemplates.jsx';
 import ErrorBoundary from './components/ErrorBoundary.jsx';
 import DraftOrderBanner from './components/DraftOrderBanner.jsx';
@@ -172,7 +173,7 @@ export default function App() {
     const [adminMenuOpen, setAdminMenuOpen] = useState(false);
 
     // Mantener menú admin abierto si la ruta actual es de administración
-    const adminPaths = ['/ventas', '/estadisticas', '/resenas', '/caja', '/stripe', '/horario', '/itinerarios', '/recursos', '/accesos', '/campanas', '/tracking/supervision'];
+    const adminPaths = ['/ventas', '/estadisticas', '/resenas', '/caja', '/stripe', '/horario', '/itinerarios', '/recursos', '/accesos', '/campanas', '/promociones', '/tracking/supervision'];
     useEffect(() => {
         if (adminPaths.some(p => location.pathname.startsWith(p))) {
             setAdminMenuOpen(true);
@@ -256,6 +257,7 @@ export default function App() {
                                         <li><NavLink to="/rendimiento"><span uk-icon="icon: users; ratio: 0.8"></span> Rendimiento</NavLink></li>
                                         <li><NavLink to="/resenas"><span uk-icon="icon: star; ratio: 0.8"></span> Reseñas</NavLink></li>
                                         <li><NavLink to="/campanas"><span uk-icon="icon: bell; ratio: 0.8"></span> Campañas</NavLink></li>
+                                        <li><NavLink to="/promociones"><span uk-icon="icon: tag; ratio: 0.8"></span> Promociones</NavLink></li>
                                         <li><NavLink to="/caja"><span uk-icon="icon: database; ratio: 0.8"></span> Caja</NavLink></li>
                                         <li><NavLink to="/stripe"><span uk-icon="icon: credit-card; ratio: 0.8"></span> Stripe</NavLink></li>
                                         <li><NavLink to="/horario"><span uk-icon="icon: calendar; ratio: 0.8"></span> Horario</NavLink></li>
@@ -321,6 +323,7 @@ export default function App() {
                     <Route path="/resenas" element={<Reviews token={token}/>}/>
                     <Route path="/campanas" element={soloAdmin(<Campaigns token={token}/>)}/>
                     <Route path="/campanas/plantillas" element={soloAdmin(<WhatsAppTemplates token={token}/>)}/>
+                    <Route path="/promociones" element={soloAdmin(<Promotions token={token}/>)}/>
                     <Route path="/caja" element={soloAdmin(<CashAudit token={token}/>)}/>
                     <Route path="/stripe" element={soloAdmin(<StripeBalance token={token}/>)}/>
                     <Route path="/horario" element={soloAdmin(<WorkSchedule token={token}/>)}/>
