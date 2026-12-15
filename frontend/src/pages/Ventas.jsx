@@ -359,7 +359,8 @@ export default function Ventas({token}) {
         return ventas.filter(v => {
             // paid
             if (paidFilter === 'paid' && !v.paid) return false;
-            if (paidFilter === 'unpaid' && v.paid) return false;
+            // Un pedido anulado no se cobra: no es un pendiente aunque conste sin pagar
+            if (paidFilter === 'unpaid' && (v.paid || v.status === 'cancelled')) return false;
             // invoice type: si hay filtro, incluir solo pedidos que tengan alguna factura del tipo seleccionado
             if (invoiceTypeFilter) {
                 const types = getInvoiceTypes(v);
@@ -386,7 +387,7 @@ export default function Ventas({token}) {
     const ventasFiltradas = getVentasFiltradas();
     const totalVentas = ventasFiltradas.reduce((sum, v) => sum + (Number(v.total) || 0), 0);
     const cantidadPedidos = ventasFiltradas.length;
-    const pedidosPendientes = ventasFiltradas.filter(v => v.paid === false).length;
+    const pedidosPendientes = ventasFiltradas.filter(v => v.paid === false && v.status !== 'cancelled').length;
     const pedidosFacturados = ventasFiltradas.filter(v => isInvoiced(v)).length;
     // KPI: facturas emitidas sin cobrar
     const facturasSinCobrar = ventas.filter(v => {

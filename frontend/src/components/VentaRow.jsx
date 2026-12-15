@@ -570,9 +570,15 @@ export default function VentaRow({
                 <td>{total}</td>
                 <td>
                     <div>
-                        <span className={`uk-badge ${yaFacturado ? 'uk-badge-success' : 'uk-badge-warning'}`}>
-                            {yaFacturado ? 'Facturado' : 'Pendiente'}
-                        </span>
+                        {venta.status === 'cancelled' && !yaFacturado ? (
+                            <span className="uk-badge" style={{background: 'var(--tyb-neutral-500)'}} title="Pedido anulado: no se cobra ni se factura">
+                                Anulado
+                            </span>
+                        ) : (
+                            <span className={`uk-badge ${yaFacturado ? 'uk-badge-success' : 'uk-badge-warning'}`}>
+                                {yaFacturado ? 'Facturado' : 'Pendiente'}
+                            </span>
+                        )}
                         {!yaFacturado && proformaVigente && (
                             <div style={{marginTop: 4}}>
                                 <span className="uk-badge" style={{fontSize: '0.7em', background: '#6366f1'}}
