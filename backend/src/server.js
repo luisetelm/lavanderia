@@ -7,6 +7,7 @@ import orderRoutes from './routes/orders.js';
 import authRoutes from './routes/auth.js';
 import productsImportRoutes from './routes/products_import.js';
 import cashRoutes from './routes/cash.js';
+import conciliacionRoutes from './routes/conciliacion.js';
 import notificationsRoutes from './routes/notifications.js';
 import userRoutes from './routes/users.js';
 import invoicesRoutes from './routes/invoices.js';
@@ -102,6 +103,7 @@ app.register(userRoutes, {prefix: '/api/users'});
 app.register(clientPricesRoutes, {prefix: '/api/users'}); // precios pactados: /api/users/:id/prices
 app.register(productsImportRoutes, {prefix: '/api/products'}); // quedaría POST /api/products/import
 app.register(cashRoutes, {prefix: '/api/cash'}); // quedaría POST /api/products/import
+app.register(conciliacionRoutes, {prefix: '/api/conciliacion'}); // extracto del banco (Norma 43)
 app.register(notificationsRoutes, {prefix: '/api/notifications'});
 app.register(invoicesRoutes, {prefix: '/api/invoices'});
 app.register(proformasRoutes, {prefix: '/api/proformas'});

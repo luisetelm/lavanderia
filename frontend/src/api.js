@@ -1217,3 +1217,19 @@ export async function downloadProformaPDF(token, id, number = '') {
         throw error;
     }
 }
+
+// Conciliación con el extracto del banco (Norma 43): cruza el fichero con la app sin cambiar nada
+export function analizarExtracto(token, contenido) {
+    return request('/conciliacion/analizar', token, {
+        method: 'POST',
+        body: JSON.stringify({ contenido }),
+    });
+}
+
+// Aplica lo marcado: { dias: ['AAAA-MM-DD'], transferencias: [{ fecha, cobrar: [invoiceId], marcar: [paymentId] }], justificante }
+export function aplicarConciliacion(token, datos) {
+    return request('/conciliacion/aplicar', token, {
+        method: 'POST',
+        body: JSON.stringify(datos),
+    });
+}

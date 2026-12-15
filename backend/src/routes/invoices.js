@@ -572,6 +572,55 @@ const METODO_COBRO = {
     stripe: 'Tarjeta (pago en línea)', sepa: 'Adeudo SEPA en cuenta',
 };
 
+/**
+ * Cobra una factura normal dentro de una transacción: la marca pagada, crea el Payment,
+ * deja cobrados sus pedidos y, si es en efectivo, mete el dinero en caja.
+ * `invoice` viene con `invoiceTickets: {include: {order: true}}` y ya comprobado que se
+ * puede cobrar (no pagada ni con adeudo SEPA en curso). Lo usan el cobro desde Ventas,
+ * el cobro en lote y la conciliación con el extracto del banco (routes/conciliacion.js).
+ */
+export async function aplicarCobroFactura(tx, invoice, {method, note, userId, reconciled = false}) {
+    await tx.invoices.update({
+        where: {id: invoice.id},
+        data: {paid: true, paymentStatus: 'paid'}
+    });
+
+    const payment = await tx.payment.create({
+        data: {
+            amount: invoice.totalGross,
+            method,
+            status: 'completed',
+            invoiceId: invoice.id,
+            clientId: invoice.clientId,
+            recordedBy: userId || null,
+            note: note || `Cobro factura ${invoice.number}`,
+            ...(reconciled ? {reconciled: true, reconciledAt: new Date(), reconciledBy: userId || null} : {}),
+        }
+    });
+
+    const orderMethod = method === 'card_pos' ? 'card' : method;
+    for (const ticket of (invoice.invoiceTickets || [])) {
+        if (ticket.order && !ticket.order.paid) {
+            await tx.order.update({
+                where: {id: ticket.ticketId},
+                data: {paid: true, paymentMethod: orderMethod}
+            });
+            if (method === 'cash') {
+                await tx.cashMovement.create({
+                    data: {
+                        type: 'sale_cash_in',
+                        amount: ticket.order.total,
+                        note: `Cobro factura ${invoice.number} - Pedido #${ticket.order.orderNum}`,
+                        orderid: ticket.ticketId,
+                        userid: userId,
+                    }
+                });
+            }
+        }
+    }
+    return payment;
+}
+
 export async function enviarJustificanteCobro(prisma, invoiceId, {metodo} = {}) {
     try {
         const id = BigInt(invoiceId);
@@ -1169,50 +1218,9 @@ export default async function (fastify) {
                 return reply.code(400).send({error: 'Hay un adeudo SEPA en curso: espera a que Stripe lo confirme o lo rechace'});
             }
 
-            await prisma.$transaction(async (tx) => {
-                // 1) Marcar factura como pagada
-                await tx.invoices.update({
-                    where: {id: invoiceId},
-                    data: {paid: true, paymentStatus: 'paid'}
-                });
-
-                // 2) Crear Payment
-                await tx.payment.create({
-                    data: {
-                        amount: invoice.totalGross,
-                        method,
-                        status: 'completed',
-                        invoiceId: invoiceId,
-                        clientId: invoice.clientId,
-                        recordedBy: req.user?.userId || null,
-                        note: note || `Cobro factura ${invoice.number}`,
-                    }
-                });
-
-                // 3) Marcar pedidos vinculados como pagados
-                const orderMethod = method === 'card_pos' ? 'card' : method;
-                for (const ticket of (invoice.invoiceTickets || [])) {
-                    if (ticket.order && !ticket.order.paid) {
-                        await tx.order.update({
-                            where: {id: ticket.ticketId},
-                            data: {paid: true, paymentMethod: orderMethod}
-                        });
-
-                        // 4) Si es efectivo, crear movimiento de caja
-                        if (method === 'cash') {
-                            await tx.cashMovement.create({
-                                data: {
-                                    type: 'sale_cash_in',
-                                    amount: ticket.order.total,
-                                    note: `Cobro factura ${invoice.number} - Pedido #${ticket.order.orderNum}`,
-                                    orderid: ticket.ticketId,
-                                    userid: req.user?.userId,
-                                }
-                            });
-                        }
-                    }
-                }
-            });
+            await prisma.$transaction((tx) =>
+                aplicarCobroFactura(tx, invoice, {method, note, userId: req.user?.userId})
+            );
 
             // Justificante de cobro al cliente, en segundo plano (no retrasa ni rompe la respuesta)
             enviarJustificanteCobro(prisma, invoiceId, {metodo: method});
@@ -1264,47 +1272,7 @@ export default async function (fastify) {
                         continue; // Adeudo SEPA en curso (services/sepa.js)
                     }
 
-                    // Marcar factura como pagada
-                    await tx.invoices.update({
-                        where: {id: invoiceId},
-                        data: {paid: true, paymentStatus: 'paid'}
-                    });
-
-                    // Crear Payment
-                    await tx.payment.create({
-                        data: {
-                            amount: invoice.totalGross,
-                            method,
-                            status: 'completed',
-                            invoiceId: invoiceId,
-                            clientId: invoice.clientId,
-                            recordedBy: req.user?.userId || null,
-                            note: `Cobro factura ${invoice.number}`,
-                        }
-                    });
-
-                    // Marcar pedidos vinculados como pagados
-                    const orderMethod = method === 'card_pos' ? 'card' : method;
-                    for (const ticket of (invoice.invoiceTickets || [])) {
-                        if (ticket.order && !ticket.order.paid) {
-                            await tx.order.update({
-                                where: {id: ticket.ticketId},
-                                data: {paid: true, paymentMethod: orderMethod}
-                            });
-
-                            if (method === 'cash') {
-                                await tx.cashMovement.create({
-                                    data: {
-                                        type: 'sale_cash_in',
-                                        amount: ticket.order.total,
-                                        note: `Cobro factura ${invoice.number} - Pedido #${ticket.order.orderNum}`,
-                                        orderid: ticket.ticketId,
-                                        userid: req.user?.userId,
-                                    }
-                                });
-                            }
-                        }
-                    }
+                    await aplicarCobroFactura(tx, invoice, {method, userId: req.user?.userId});
 
                     results.push({invoiceId: rawId, status: 'collected'});
                 }
