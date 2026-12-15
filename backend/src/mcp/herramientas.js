@@ -40,6 +40,15 @@ const sumarDias = (ymd, n) => {
 const error = (mensaje, status = 400) => new ApiError(status, mensaje);
 
 const zFecha = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Formato YYYY-MM-DD');
+// Tipos de movimiento de caja: nombre en la herramienta → valor en la API.
+const TIPOS_CAJA = {
+    retirada: 'withdrawal',
+    ingreso: 'deposit',
+    cobro: 'sale_cash_in',
+    devolucion: 'refund_cash_out',
+    apertura: 'opening',
+    correccion: 'correction',
+};
 const zEstado = z.enum(['pending', 'in_progress', 'ready', 'collected', 'cancelled']);
 
 // ─── Formato compacto de pedido ──────────────────────────────────────────
@@ -477,6 +486,59 @@ export const HERRAMIENTAS = [
                 porDia,
                 facturasEmitidasSinCobro: facturasSinCobro || undefined,
                 productosMasVendidos: top?.months?.[0]?.items?.map(i => ({producto: i.productName, unidades: i.qty, importe: eur(i.revenue)})) || undefined,
+            };
+        },
+    },
+    {
+        nombre: 'movimientos_caja',
+        titulo: 'Movimientos de caja',
+        descripcion: 'Sólo administración. Histórico de movimientos de efectivo de la caja en un periodo (cerrados o no), filtrable por tipo: retirada (los socios se llevan dinero de la caja), ingreso (se mete dinero), cobro (cobros en efectivo de pedidos), devolucion (efectivo devuelto a un cliente), apertura y correccion. Devuelve cada movimiento con fecha, importe, persona atribuida, quién lo registró, nota y cierre, y los totales por tipo y por persona.',
+        soloLectura: true,
+        roles: ['admin'],
+        esquema: {
+            desde: zFecha.describe('Primer día, incluido'),
+            hasta: zFecha.optional().describe('Último día, incluido; por defecto hoy'),
+            tipos: z.array(z.enum(Object.keys(TIPOS_CAJA))).optional().describe('Por defecto todos'),
+        },
+        async ejecutar({desde, hasta, tipos}, ctx) {
+            exigirRol(ctx, ['admin'], 'ver los movimientos de caja');
+            const to = hasta || hoy();
+            const query = {from: desde, to};
+            if (tipos?.length) query.type = tipos.map(t => TIPOS_CAJA[t]).join(',');
+            const filas = await ctx.api.get('/cash/movements', query);
+            const tipoDe = Object.fromEntries(Object.entries(TIPOS_CAJA).map(([k, v]) => [v, k]));
+            const porTipo = {};
+            const porPersona = {};
+            const movimientos = (filas || []).map(m => {
+                const tipo = tipoDe[m.type] || m.type;
+                const importe = eur(m.amount);
+                porTipo[tipo] = {
+                    movimientos: (porTipo[tipo]?.movimientos || 0) + 1,
+                    importe: eur((porTipo[tipo]?.importe || 0) + importe),
+                };
+                if (tipo === 'retirada' || tipo === 'ingreso') {
+                    const persona = nombreDe(m.personUser) || 'sin indicar';
+                    const grupo = (porPersona[tipo] ||= {});
+                    grupo[persona] = eur((grupo[persona] || 0) + importe);
+                }
+                return {
+                    id: m.id,
+                    fechaHora: fechaHora(m.movementat),
+                    tipo,
+                    importe,
+                    persona: nombreDe(m.personUser),
+                    registradoPor: nombreDe(m.user),
+                    nota: m.note || undefined,
+                    pedido: m.order?.orderNum || undefined,
+                    cierre: m.closure ? fechaHora(m.closure.closedat) : 'sin cerrar',
+                };
+            });
+            return {
+                periodo: {desde, hasta: to},
+                total: movimientos.length,
+                porTipo,
+                porPersona: Object.keys(porPersona).length ? porPersona : undefined,
+                movimientos,
             };
         },
     },

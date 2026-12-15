@@ -188,6 +188,41 @@ export default async function cashRoutes(fastify) {
         });
     });
 
+    // GET /api/cash/movements?from=&to=&type=   (solo admin)
+    // Histórico de movimientos de caja (cerrados o no) por fecha del movimiento.
+    // type admite uno o varios tipos separados por comas (p. ej. withdrawal,deposit).
+    fastify.get('/movements', async (request, reply) => {
+        if (request.user?.role !== 'admin') {
+            return reply.code(403).send({error: 'Solo administradores pueden ver el histórico de caja'});
+        }
+        const {from, to, type} = request.query || {};
+        const onlyDate = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
+        if ((from && !onlyDate(from)) || (to && !onlyDate(to))) {
+            return reply.code(400).send({error: 'Las fechas van en formato YYYY-MM-DD'});
+        }
+        const types = type ? String(type).split(',').map(s => s.trim()).filter(Boolean) : [];
+        const invalid = types.filter(t => !ALLOWED_TYPES.includes(t));
+        if (invalid.length) return reply.code(400).send({error: `type inválido: ${invalid.join(', ')}`});
+
+        const where = {};
+        if (types.length) where.type = {in: types};
+        if (from || to) {
+            where.movementat = {};
+            if (from) where.movementat.gte = new Date(`${from}T00:00:00.000`);
+            if (to) where.movementat.lte = new Date(`${to}T23:59:59.999`);
+        }
+        return prisma.cashMovement.findMany({
+            where,
+            orderBy: {movementat: 'asc'},
+            include: {
+                user: {select: {id: true, firstName: true, lastName: true}},
+                personUser: {select: {id: true, firstName: true, lastName: true}},
+                order: {select: {id: true, orderNum: true}},
+                closure: {select: {id: true, closedat: true}},
+            },
+        });
+    });
+
     // GET /api/cash/unclosed-summary
     // Devuelve movimientos en efectivo + pagos con tarjeta pendientes de cierre, listos
     // para mostrar en el modal de cierre.

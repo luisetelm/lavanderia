@@ -51,6 +51,7 @@ Lectura (`readOnlyHint`):
 | `entregas_del_dia` | entregas de un día y pedidos atrasados | `GET /orders?deliveryFrom&deliveryTo` |
 | `carga_de_trabajo` | calendario de carga, fecha sugerida, tope diario y % de urgencia por día | `GET /orders/delivery-dates` |
 | `resumen_ventas` (admin) | hoy: pedidos, cobros, caja; periodo: ingresos por método y productos más vendidos | `GET /dashboard`, `/cash/income-report`, `/dashboard/top-products` |
+| `movimientos_caja` (admin) | histórico de movimientos de efectivo por periodo y tipo (retiradas de socios, ingresos, cobros, devoluciones…), con totales por tipo y por persona | `GET /cash/movements?from&to&type` |
 | `conversaciones` | lista del chat con no leídos y ventana de 24 h de WhatsApp | `GET /messages/conversations` |
 | `conversacion` | mensajes de una conversación (por id, cliente o teléfono) | `GET /messages` |
 | `presupuestar_pedido` | valora un pedido sin guardarlo (líneas, fecha, suplemento de urgencia) | `POST /orders/quote` |
@@ -67,7 +68,7 @@ además exige `confirmadoPorUsuario=true`):
 | `enviar_mensaje` | texto por WhatsApp (ventana abierta) o SMS en una conversación existente | `POST /messages/send` |
 
 Las herramientas marcadas con rol sólo se registran para ese rol: un cajero no ve
-`resumen_ventas` ni `fijar_precio_pactado`. Los errores de la API (400/403/404)
+`resumen_ventas`, `movimientos_caja` ni `fijar_precio_pactado`. Los errores de la API (400/403/404)
 llegan al modelo como resultado con `isError` y el mensaje tal cual, para que lo
 explique y proponga la alternativa.
 
