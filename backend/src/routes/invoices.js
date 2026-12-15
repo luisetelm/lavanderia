@@ -579,7 +579,7 @@ const METODO_COBRO = {
  * puede cobrar (no pagada ni con adeudo SEPA en curso). Lo usan el cobro desde Ventas,
  * el cobro en lote y la conciliación con el extracto del banco (routes/conciliacion.js).
  */
-export async function aplicarCobroFactura(tx, invoice, {method, note, userId, reconciled = false}) {
+export async function aplicarCobroFactura(tx, invoice, {method, note, userId, reconciled = false, extra = {}}) {
     await tx.invoices.update({
         where: {id: invoice.id},
         data: {paid: true, paymentStatus: 'paid'}
@@ -595,6 +595,7 @@ export async function aplicarCobroFactura(tx, invoice, {method, note, userId, re
             recordedBy: userId || null,
             note: note || `Cobro factura ${invoice.number}`,
             ...(reconciled ? {reconciled: true, reconciledAt: new Date(), reconciledBy: userId || null} : {}),
+            ...extra,   // p. ej. la confirmación en el banco (routes/conciliacion.js)
         }
     });
 

@@ -2,9 +2,13 @@
 //
 // POST /analizar  {contenido}  lee el extracto y lo cruza con la app; no cambia nada.
 // POST /aplicar   aplica lo que el usuario ha marcado en pantalla:
-//   - dias: marca conciliados los cobros con tarjeta de esos días
-//   - transferencias: marca conciliados los cobros por transferencia ya apuntados y cobra
-//     (por transferencia, ya conciliado) las facturas que el banco recibió y la app no.
+//   - dias: confirma en el banco los cobros con tarjeta de esos días
+//   - transferencias: confirma en el banco los cobros por transferencia ya apuntados y cobra
+//     (por transferencia, ya confirmado) las facturas que el banco recibió y la app no.
+//
+// Hay dos controles por cobro (sql/042): "reconciled" = cuadrado con el datáfono, lo marca
+// quien cierra caja (routes/cash.js) y aquí no se toca en tarjeta; "bankReconciledAt" =
+// confirmado en el banco, que sólo pone esta ruta, con "bankDate" = fecha del abono.
 // Lógica del cruce en utils/conciliacionBanco.js; formato del fichero en utils/norma43.js.
 
 import {parseNorma43} from '../utils/norma43.js';
@@ -46,7 +50,7 @@ export default async function conciliacionRoutes(fastify) {
             select: {
                 id: true, number: true, totalGross: true, paid: true, paymentStatus: true, issuedAt: true, clientId: true,
                 User: {select: {firstName: true, lastName: true, alias: true}},
-                payments: {select: {id: true, method: true, status: true, amount: true, reconciled: true}},
+                payments: {select: {id: true, method: true, status: true, amount: true, reconciled: true, bankReconciledAt: true, bankDate: true}},
             },
         });
         return facturas.map(f => ({
@@ -57,7 +61,11 @@ export default async function conciliacionRoutes(fastify) {
                 `${f.User?.firstName || ''} ${f.User?.lastName || ''}`.replace(/\s+/g, ' ').trim(),
                 f.User?.alias || '',
             ].filter(Boolean),
-            payments: f.payments.map(p => ({...p, amount: Number(p.amount)})),
+            payments: f.payments.map(p => ({
+                ...p,
+                amount: Number(p.amount),
+                bankDate: p.bankDate ? p.bankDate.toISOString().slice(0, 10) : null,
+            })),
         }));
     }
 
@@ -91,6 +99,13 @@ export default async function conciliacionRoutes(fastify) {
             facturasNormales(),
         ]);
 
+        // Nombres de quien marcó el datáfono y quien confirmó en el banco
+        const ids = [...new Set(pagos.flatMap(p => [p.reconciledBy, p.bankReconciledBy]).filter(Boolean))];
+        const usuarios = ids.length
+            ? await prisma.user.findMany({where: {id: {in: ids}}, select: {id: true, firstName: true}})
+            : [];
+        const nombre = new Map(usuarios.map(u => [u.id, u.firstName]));
+
         const tarjeta = conciliarTarjeta(
             movimientos,
             pagos.map(p => ({
@@ -98,6 +113,10 @@ export default async function conciliacionRoutes(fastify) {
                 amount: Number(p.amount),
                 createdAt: p.createdAt,
                 reconciled: p.reconciled,
+                reconciledAt: p.reconciledAt,
+                reconciledByName: p.reconciledBy ? nombre.get(p.reconciledBy) || null : null,
+                bankReconciledAt: p.bankReconciledAt,
+                bankDate: p.bankDate ? p.bankDate.toISOString().slice(0, 10) : null,
                 note: p.note,
                 order: p.order,
                 client: p.client ? `${p.client.firstName} ${p.client.lastName}`.trim() : null,
@@ -117,34 +136,50 @@ export default async function conciliacionRoutes(fastify) {
     });
 
     fastify.post('/aplicar', async (req, reply) => {
-        const {dias = [], transferencias = [], justificante = false} = req.body || {};
-        if (!Array.isArray(dias) || !dias.every(esDia)) return reply.code(400).send({error: 'Días inválidos'});
+        const {dias: diasRaw = [], transferencias = [], justificante = false} = req.body || {};
+        // Cada día: {dia, abono} (abono = fecha del ingreso del banco); vale también 'AAAA-MM-DD'
+        const dias = Array.isArray(diasRaw) ? diasRaw.map(d => (typeof d === 'string' ? {dia: d, abono: null} : d)) : null;
+        if (!dias || !dias.every(d => esDia(d?.dia) && (d.abono == null || esDia(d.abono)))) {
+            return reply.code(400).send({error: 'Días inválidos'});
+        }
         if (!Array.isArray(transferencias)) return reply.code(400).send({error: 'Transferencias inválidas'});
         const userId = req.user?.userId ?? null;
-        const marca = {reconciled: true, reconciledAt: new Date(), reconciledBy: userId};
+        const ahora = new Date();
+        const banco = (fecha) => ({
+            bankReconciledAt: ahora,
+            bankReconciledBy: userId,
+            bankDate: fecha && esDia(fecha) ? new Date(`${fecha}T00:00:00Z`) : null,
+        });
 
-        // 1) Tarjeta: los cobros de cada día marcado
+        // 1) Tarjeta: confirmar en el banco los cobros de cada día marcado. El "conciliado"
+        //    del datáfono no se toca: es de quien cerró caja.
         let pagosTarjetaMarcados = 0;
         if (dias.length) {
-            const orden = [...dias].sort();
-            const pagos = await pagosTarjeta(orden[0], orden.at(-1), {select: {id: true, createdAt: true, reconciled: true}});
-            const set = new Set(dias);
-            const ids = pagos.filter(p => !p.reconciled && set.has(diaMadrid(p.createdAt))).map(p => p.id);
-            if (ids.length) {
-                const r = await prisma.payment.updateMany({where: {id: {in: ids}}, data: marca});
-                pagosTarjetaMarcados = r.count;
+            const orden = dias.map(d => d.dia).sort();
+            const pagos = await pagosTarjeta(orden[0], orden.at(-1), {select: {id: true, createdAt: true, bankReconciledAt: true}});
+            for (const d of dias) {
+                const ids = pagos.filter(p => !p.bankReconciledAt && diaMadrid(p.createdAt) === d.dia).map(p => p.id);
+                if (!ids.length) continue;
+                const r = await prisma.payment.updateMany({where: {id: {in: ids}}, data: banco(d.abono)});
+                pagosTarjetaMarcados += r.count;
             }
         }
 
-        // 2) Transferencias ya apuntadas en la app
-        const idsMarcar = transferencias.flatMap(t => t.marcar || []).map(Number).filter(Number.isInteger);
+        // 2) Transferencias ya apuntadas en la app: confirmadas en el banco. Una transferencia
+        //    no pasa por el datáfono, así que también queda "conciliada" si no lo estaba.
         let transferenciasMarcadas = 0;
-        if (idsMarcar.length) {
+        for (const t of transferencias) {
+            const ids = (t.marcar || []).map(Number).filter(Number.isInteger);
+            if (!ids.length) continue;
             const r = await prisma.payment.updateMany({
-                where: {id: {in: idsMarcar}, method: 'transfer', status: 'completed', reconciled: false},
-                data: marca,
+                where: {id: {in: ids}, method: 'transfer', status: 'completed', bankReconciledAt: null},
+                data: banco(t.fecha),
             });
-            transferenciasMarcadas = r.count;
+            await prisma.payment.updateMany({
+                where: {id: {in: ids}, method: 'transfer', status: 'completed', reconciled: false},
+                data: {reconciled: true, reconciledAt: ahora, reconciledBy: userId},
+            });
+            transferenciasMarcadas += r.count;
         }
 
         // 3) Facturas cobradas en el banco y pendientes en la app. Cada una en su propia
@@ -170,6 +205,7 @@ export default async function conciliacionRoutes(fastify) {
                             method: 'transfer',
                             userId,
                             reconciled: true,
+                            extra: banco(t.fecha),
                             note: `Cobro factura ${invoice.number} (transferencia${fecha ? ` del ${fecha}` : ''}, conciliada con el extracto)`,
                         });
                         return {ok: true, number: invoice.number};

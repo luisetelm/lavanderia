@@ -434,6 +434,13 @@ export default async function cashRoutes(fastify) {
             }),
         ]);
 
+        // Quién marcó cada cobro con el datáfono (reconciledBy no tiene relación en el esquema)
+        const marcadores = [...new Set(cardPayments.map(p => p.reconciledBy).filter(Boolean))];
+        const nombres = new Map((marcadores.length
+            ? await prisma.user.findMany({where: {id: {in: marcadores}}, select: {id: true, firstName: true}})
+            : []).map(u => [u.id, u.firstName]));
+        cardPayments.forEach(p => { p.reconciledByName = p.reconciledBy ? nombres.get(p.reconciledBy) || null : null; });
+
         const cardTotal = Number(
             cardPayments.reduce((acc, p) => acc + Number(p.amount || 0), 0).toFixed(2)
         );

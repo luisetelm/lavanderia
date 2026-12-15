@@ -143,7 +143,7 @@ export default function CashAudit({ token }) {
         rows.push([]);
 
         rows.push(['Pagos no en efectivo (TPV / transferencia / Stripe)']);
-        rows.push(['Hora', 'Método', 'Importe', 'Pedido', 'Cliente', 'Registrado por', 'Conciliado', 'Fecha conciliación', 'Nota']);
+        rows.push(['Hora', 'Método', 'Importe', 'Pedido', 'Cliente', 'Registrado por', 'Cuadrado datáfono', 'Marcado por', 'Fecha marca', 'Confirmado banco', 'Fecha abono', 'Nota']);
         (detail?.cardPayments || []).forEach(p => {
             rows.push([
                 new Date(p.createdAt).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }),
@@ -153,7 +153,10 @@ export default function CashAudit({ token }) {
                 p.client ? `${p.client.firstName} ${p.client.lastName}` : '',
                 p.recorder ? `${p.recorder.firstName} ${p.recorder.lastName}` : '',
                 p.reconciled ? 'Sí' : 'No',
+                p.reconciledByName || '',
                 p.reconciledAt ? new Date(p.reconciledAt).toLocaleString('es-ES') : '',
+                p.bankReconciledAt ? 'Sí' : 'No',
+                p.bankDate ? p.bankDate.slice(0, 10).split('-').reverse().join('/') : '',
                 p.note || '',
             ]);
         });
@@ -430,10 +433,10 @@ export default function CashAudit({ token }) {
                                                                                             <button
                                                                                                 className="uk-button uk-button-small uk-margin-small-left"
                                                                                                 style={{ background: tpvAllReconciled ? '#fff' : '#16a34a', color: tpvAllReconciled ? '#475569' : '#fff', border: tpvAllReconciled ? '1px solid #cbd5e1' : 'none' }}
-                                                                                                title="Marca/desmarca todos los cobros con tarjeta TPV (datáfono) de este periodo como conciliados con el resumen Z"
+                                                                                                title="Marca/desmarca todos los cobros con tarjeta de este periodo como cuadrados con el resumen Z del datáfono. La confirmación con el banco se hace en Conciliación banco."
                                                                                                 onClick={() => handleReconcileTpvPeriod(c.id, !tpvAllReconciled)}
                                                                                             >
-                                                                                                {tpvAllReconciled ? 'Desconciliar TPV' : 'Conciliar TPV del periodo'}
+                                                                                                {tpvAllReconciled ? 'Desmarcar datáfono' : 'Marcar datáfono del periodo'}
                                                                                             </button>
                                                                                         )}
                                                                                     </div>
@@ -446,7 +449,8 @@ export default function CashAudit({ token }) {
                                                                                     <table className="uk-table uk-table-small uk-table-divider" style={{ margin: 0, fontSize: '0.8rem' }}>
                                                                                         <thead>
                                                                                             <tr>
-                                                                                                <th style={{ textAlign: 'center', width: 70 }}>Conciliado</th>
+                                                                                                <th style={{ textAlign: 'center', width: 70 }} title="Cuadrado con el resumen del datáfono al cerrar caja">Datáfono</th>
+                                                                                                <th style={{ textAlign: 'center', width: 80 }} title="Confirmado con el extracto del banco (Conciliación banco)">Banco</th>
                                                                                                 <th>Hora</th>
                                                                                                 <th>Método</th>
                                                                                                 <th style={{ textAlign: 'right' }}>Importe</th>
@@ -464,9 +468,18 @@ export default function CashAudit({ token }) {
                                                                                                             type="checkbox"
                                                                                                             className="uk-checkbox"
                                                                                                             checked={!!p.reconciled}
-                                                                                                            title={p.reconciled && p.reconciledAt ? `Conciliado el ${new Date(p.reconciledAt).toLocaleString('es-ES')}` : 'Marcar como conciliado en banco/TPV'}
+                                                                                                            title={p.reconciled && p.reconciledAt ? `Marcado${p.reconciledByName ? ` por ${p.reconciledByName}` : ''} el ${new Date(p.reconciledAt).toLocaleString('es-ES')}` : 'Marcar como cuadrado con el datáfono'}
                                                                                                             onChange={() => handleToggleReconcile(c.id, p)}
                                                                                                         />
+                                                                                                        {p.reconciled && p.reconciledByName && (
+                                                                                                            <div style={{ fontSize: '0.68rem', color: 'var(--tyb-neutral-500)' }}>{p.reconciledByName}</div>
+                                                                                                        )}
+                                                                                                    </td>
+                                                                                                    <td style={{ textAlign: 'center', fontSize: '0.72rem' }}
+                                                                                                        title={p.bankReconciledAt ? `Confirmado con el extracto el ${new Date(p.bankReconciledAt).toLocaleString('es-ES')}` : 'Sin confirmar con el extracto del banco'}>
+                                                                                                        {p.bankReconciledAt
+                                                                                                            ? <span style={{ color: 'var(--tyb-success)', fontWeight: 600 }}>✓{p.bankDate ? ` ${p.bankDate.slice(8, 10)}/${p.bankDate.slice(5, 7)}` : ''}</span>
+                                                                                                            : <span style={{ color: 'var(--tyb-neutral-400)' }}>—</span>}
                                                                                                     </td>
                                                                                                     <td>{new Date(p.createdAt).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}</td>
                                                                                                     <td>

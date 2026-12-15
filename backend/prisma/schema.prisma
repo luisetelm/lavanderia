@@ -642,6 +642,9 @@ model Payment {
   reconciled      Boolean   @default(false)
   reconciledAt    DateTime? @db.Timestamptz(6)
   reconciledBy    Int?
+  bankReconciledAt DateTime? @db.Timestamptz(6) // confirmado con el extracto del banco (sql/042)
+  bankReconciledBy Int?
+  bankDate         DateTime? @db.Date // fecha del abono en el extracto
   createdAt       DateTime  @default(now()) @db.Timestamptz(6)
   order           Order?    @relation(fields: [orderId], references: [id])
   invoice         invoices? @relation(fields: [invoiceId], references: [id])

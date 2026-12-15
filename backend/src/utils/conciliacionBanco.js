@@ -26,7 +26,7 @@ export function esAbonoTpv(m) {
 
 /**
  * @param movimientos  del extracto (parseNorma43)
- * @param pagos        [{id, amount, createdAt, reconciled, ...}] con tarjeta del periodo del extracto
+ * @param pagos        [{id, amount, createdAt, reconciled, bankReconciledAt, ...}] con tarjeta del periodo del extracto
  * @param primerCobro  fecha AAAA-MM-DD del primer cobro con tarjeta de la app (antes no hay con qué cruzar)
  */
 export function conciliarTarjeta(movimientos, pagos, primerCobro) {
@@ -72,7 +72,10 @@ export function conciliarTarjeta(movimientos, pagos, primerCobro) {
             comision: enApp > 0 && b ? r2((-diferencia / enApp) * 100) : null,
             estado,
             apuntes: b?.apuntes || [],
+            abono: b ? b.apuntes.map(a => a.fecha).sort().at(-1) : null,
+            // Dos controles: cuadrado con el datáfono al cerrar caja, y confirmado en el banco
             conciliado: pagosDia.length > 0 && pagosDia.every(p => p.reconciled),
+            confirmadoBanco: pagosDia.length > 0 && pagosDia.every(p => p.bankReconciledAt),
             pagos: pagosDia,
         });
     }
@@ -133,8 +136,9 @@ function accionFactura(f) {
         return {accion: 'cobrar'};
     }
     if (transferencias.length) {
-        const sinMarcar = transferencias.filter(p => !p.reconciled);
-        return sinMarcar.length ? {accion: 'marcar', pagos: sinMarcar.map(p => p.id)} : {accion: 'conciliada'};
+        // Apuntada en la app: falta confirmarla con el banco (aunque alguien la marcara a mano)
+        const sinConfirmar = transferencias.filter(p => !p.bankReconciledAt);
+        return sinConfirmar.length ? {accion: 'marcar', pagos: sinConfirmar.map(p => p.id)} : {accion: 'conciliada'};
     }
     const otros = (f.payments || []).filter(p => p.status === 'completed').map(p => p.method);
     return {
@@ -159,7 +163,7 @@ function combinaciones(facturas, importe) {
 /**
  * @param movimientos del extracto
  * @param facturas    facturas normales: {id, number, totalGross, paid, paymentStatus, issuedAt,
- *                    clientId, cliente: [nombres], payments: [{id, method, status, amount, reconciled}]}
+ *                    clientId, cliente: [nombres], payments: [{id, method, status, amount, reconciled, bankReconciledAt, bankDate 'AAAA-MM-DD'}]}
  */
 export function conciliarTransferencias(movimientos, facturas) {
     const porNumero = new Map(facturas.map(f => [f.number, f]));
@@ -198,7 +202,12 @@ export function conciliarTransferencias(movimientos, facturas) {
         if (!encontradas) {
             const candidatas = libres(facturas).filter(f => {
                 const emitida = String(f.issuedAt).slice(0, 10);
-                return emitida <= m.fechaOperacion && accionFactura(f).accion !== 'conciliada';
+                if (emitida > m.fechaOperacion) return false;
+                // Una ya confirmada en el banco sólo vuelve a casar con su propio abono
+                if (accionFactura(f).accion === 'conciliada') {
+                    return (f.payments || []).some(p => p.method === 'transfer' && p.bankDate === m.fechaOperacion);
+                }
+                return true;
             }).map(f => ({f, p: parecido(m.ordenante, f.cliente)})).filter(x => x.p > 0);
 
             const exactas = candidatas.filter(x => igual(Number(x.f.totalGross), m.importe));

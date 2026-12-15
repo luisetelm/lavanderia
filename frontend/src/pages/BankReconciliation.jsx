@@ -23,7 +23,7 @@ const ESTADO_DIA = {
 
 const ESTADO_TRANSF = {
     cobrar: { texto: 'Cobrar factura', color: 'var(--tyb-primary)', fondo: 'var(--tyb-info-soft)' },
-    marcar: { texto: 'Marcar conciliada', color: 'var(--tyb-primary)', fondo: 'var(--tyb-info-soft)' },
+    marcar: { texto: 'Confirmar en el banco', color: 'var(--tyb-primary)', fondo: 'var(--tyb-info-soft)' },
     conciliada: { texto: 'Conciliada', color: 'var(--tyb-success)', fondo: 'var(--tyb-success-soft)' },
     revisar: { texto: 'Revisar', color: 'var(--tyb-warning)', fondo: 'var(--tyb-warning-soft)' },
     importe_distinto: { texto: 'Importe distinto', color: 'var(--tyb-warning)', fondo: 'var(--tyb-warning-soft)' },
@@ -32,8 +32,8 @@ const ESTADO_TRANSF = {
 
 const ACCION_FACTURA = {
     cobrar: 'pendiente en la app',
-    marcar: 'cobrada por transferencia',
-    conciliada: 'ya conciliada',
+    marcar: 'cobrada por transferencia, sin confirmar en el banco',
+    conciliada: 'confirmada en el banco',
 };
 
 function Etiqueta({ estado, tabla }) {
@@ -56,6 +56,9 @@ function Kpi({ titulo, valor, detalle, color }) {
 }
 
 const seleccionable = (t) => t.estado === 'cobrar' || t.estado === 'marcar';
+// Sólo se confirman en el banco los días que cuadran: un día con descuadre se queda sin confirmar
+const confirmable = (d) => d.estado === 'cuadra' && d.pagos.length > 0 && !d.confirmadoBanco;
+const fmtCorto = (iso) => (iso ? new Date(iso).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit' }) : '');
 const claveTransf = (t) => `${t.movimiento.linea}`;
 
 export default function BankReconciliation({ token }) {
@@ -79,8 +82,8 @@ export default function BankReconciliation({ token }) {
         try {
             const d = await analizarExtracto(token, contenido);
             setDatos(d);
-            // Por defecto: los días que cuadran y aún no están conciliados, y las transferencias con algo que hacer
-            setDiasMarcados(new Set(d.tarjeta.dias.filter(x => x.estado === 'cuadra' && !x.conciliado).map(x => x.dia)));
+            // Por defecto: los días que cuadran y aún no están confirmados en el banco, y las transferencias con algo que hacer
+            setDiasMarcados(new Set(d.tarjeta.dias.filter(confirmable).map(x => x.dia)));
             setTransfMarcadas(new Set(d.transferencias.filter(seleccionable).map(claveTransf)));
         } catch (e) {
             setDatos(null);
@@ -109,14 +112,14 @@ export default function BankReconciliation({ token }) {
     const transferencias = useMemo(() => datos?.transferencias || [], [datos]);
 
     const resumenTarjeta = useMemo(() => {
-        const r = { cuadra: 0, descuadre: 0, conciliados: 0, enApp: 0, enBanco: 0, difDescuadre: 0 };
+        const r = { cuadra: 0, descuadre: 0, confirmados: 0, enApp: 0, enBanco: 0, difDescuadre: 0 };
         for (const d of dias) {
             if (d.estado === 'pendiente') continue;
             r.enApp += d.enApp;
             r.enBanco += d.enBanco;
             if (d.estado === 'cuadra') r.cuadra++;
             else { r.descuadre++; r.difDescuadre += d.diferencia; }
-            if (d.conciliado) r.conciliados++;
+            if (d.confirmadoBanco) r.confirmados++;
         }
         const conComision = dias.filter(d => d.estado === 'cuadra' && d.comision != null);
         r.comisionMedia = conComision.length
@@ -127,7 +130,7 @@ export default function BankReconciliation({ token }) {
 
     const diasVisibles = useMemo(() => {
         const lista = [...dias].reverse();      // lo más reciente arriba
-        if (filtroDias === 'pendientes') return lista.filter(d => !d.conciliado || d.estado !== 'cuadra');
+        if (filtroDias === 'pendientes') return lista.filter(d => !d.confirmadoBanco);
         if (filtroDias === 'descuadres') return lista.filter(d => d.estado !== 'cuadra' && d.estado !== 'pendiente');
         return lista;
     }, [dias, filtroDias]);
@@ -144,7 +147,7 @@ export default function BankReconciliation({ token }) {
         const marcar = transfSel.flatMap(t => t.facturas.filter(f => f.accion === 'marcar'));
         return {
             diasSel,
-            pagosDias: diasSel.reduce((a, d) => a + d.pagos.filter(p => !p.reconciled).length, 0),
+            pagosDias: diasSel.reduce((a, d) => a + d.pagos.filter(p => !p.bankReconciledAt).length, 0),
             transfSel,
             cobrar,
             importeCobrar: cobrar.reduce((a, f) => a + f.totalGross, 0),
@@ -162,8 +165,8 @@ export default function BankReconciliation({ token }) {
 
     const aplicar = async () => {
         const partes = [];
-        if (seleccion.diasSel.length) partes.push(`marcar conciliados los cobros con tarjeta de ${seleccion.diasSel.length} días`);
-        if (seleccion.marcar.length) partes.push(`marcar ${seleccion.marcar.length} transferencias ya apuntadas`);
+        if (seleccion.diasSel.length) partes.push(`confirmar en el banco los cobros con tarjeta de ${seleccion.diasSel.length} días`);
+        if (seleccion.marcar.length) partes.push(`confirmar en el banco ${seleccion.marcar.length} transferencias ya apuntadas`);
         if (seleccion.cobrar.length) {
             partes.push(`cobrar por transferencia ${seleccion.cobrar.length} facturas (${formatEUR(seleccion.importeCobrar)})${justificante ? ' y mandar el justificante a cada cliente' : ''}`);
         }
@@ -175,7 +178,7 @@ export default function BankReconciliation({ token }) {
         setAplicando(true);
         try {
             const r = await aplicarConciliacion(token, {
-                dias: seleccion.diasSel.map(d => d.dia),
+                dias: seleccion.diasSel.map(d => ({ dia: d.dia, abono: d.abono })),
                 transferencias: seleccion.transfSel.map(t => ({
                     fecha: t.movimiento.fechaOperacion,
                     cobrar: t.facturas.filter(f => f.accion === 'cobrar').map(f => f.id),
@@ -217,7 +220,7 @@ export default function BankReconciliation({ token }) {
                 {resultado && (
                     <div className="uk-alert-success" uk-alert="" style={{ marginTop: 10, marginBottom: 0 }}>
                         <p>
-                            Hecho: {resultado.pagosTarjetaMarcados} cobros con tarjeta y {resultado.transferenciasMarcadas} transferencias marcados como conciliados
+                            Hecho: {resultado.pagosTarjetaMarcados} cobros con tarjeta y {resultado.transferenciasMarcadas} transferencias confirmados en el banco
                             {resultado.cobradas.length > 0 && <>; cobradas {resultado.cobradas.map(c => c.number).join(', ')}</>}.
                             {resultado.omitidas.length > 0 && <> No se cobraron: {resultado.omitidas.map(o => `${o.number || o.id} (${o.motivo})`).join(', ')}.</>}
                         </p>
@@ -229,7 +232,7 @@ export default function BankReconciliation({ token }) {
                 <>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 8, marginBottom: 16 }}>
                         <Kpi titulo="Días que cuadran" valor={resumenTarjeta.cuadra}
-                             detalle={resumenTarjeta.comisionMedia != null ? `comisión media ${resumenTarjeta.comisionMedia.toFixed(2).replace('.', ',')} %` : null}
+                             detalle={`${resumenTarjeta.confirmados} ya confirmados${resumenTarjeta.comisionMedia != null ? ` · comisión media ${resumenTarjeta.comisionMedia.toFixed(2).replace('.', ',')} %` : ''}`}
                              color="var(--tyb-success)" />
                         <Kpi titulo="Días con descuadre" valor={resumenTarjeta.descuadre}
                              detalle={resumenTarjeta.descuadre ? `banco − app: ${formatEUR(resumenTarjeta.difDescuadre)}` : null}
@@ -314,7 +317,7 @@ export default function BankReconciliation({ token }) {
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
                             <h3 className="uk-card-title" style={{ margin: 0, fontSize: '1.05rem' }}>Tarjeta (TPV) por días</h3>
                             <div className="uk-button-group">
-                                {[['pendientes', 'Por conciliar'], ['descuadres', 'Descuadres'], ['todos', 'Todos']].map(([v, l]) => (
+                                {[['pendientes', 'Sin confirmar en el banco'], ['descuadres', 'Descuadres'], ['todos', 'Todos']].map(([v, l]) => (
                                     <button key={v} type="button"
                                             className={`uk-button uk-button-small ${filtroDias === v ? 'uk-button-primary' : 'uk-button-default'}`}
                                             onClick={() => setFiltroDias(v)}>{l}</button>
@@ -323,6 +326,7 @@ export default function BankReconciliation({ token }) {
                         </div>
                         <p style={{ fontSize: '0.8rem', color: 'var(--tyb-neutral-500)', marginTop: 0 }}>
                             El banco abona cada día lo cobrado con tarjeta menos la comisión del TPV, así que un día cuadra si llega lo de la app menos hasta un 1,5 %.
+                            <strong> Datáfono</strong> es lo que marcó quien cerró caja; <strong>Banco</strong>, lo confirmado aquí con el extracto. Sólo se confirman los días que cuadran.
                             Pulsa en un día para ver sus cobros.
                         </p>
                         {diasVisibles.length === 0 ? (
@@ -334,10 +338,10 @@ export default function BankReconciliation({ token }) {
                                         <tr>
                                             <th style={{ ...th, width: 30 }}>
                                                 <input type="checkbox" className="uk-checkbox" title="Marcar todos los visibles"
-                                                       checked={diasVisibles.some(d => d.pagos.length && !d.conciliado) && diasVisibles.filter(d => d.pagos.length && !d.conciliado).every(d => diasMarcados.has(d.dia))}
+                                                       checked={diasVisibles.some(confirmable) && diasVisibles.filter(confirmable).every(d => diasMarcados.has(d.dia))}
                                                        onChange={e => {
                                                            const n = new Set(diasMarcados);
-                                                           diasVisibles.filter(d => d.pagos.length && !d.conciliado).forEach(d => e.target.checked ? n.add(d.dia) : n.delete(d.dia));
+                                                           diasVisibles.filter(confirmable).forEach(d => e.target.checked ? n.add(d.dia) : n.delete(d.dia));
                                                            setDiasMarcados(n);
                                                        }} />
                                             </th>
@@ -347,13 +351,14 @@ export default function BankReconciliation({ token }) {
                                             <th style={{ ...th, textAlign: 'right' }}>Diferencia</th>
                                             <th style={{ ...th, textAlign: 'right' }}>Comisión</th>
                                             <th style={th}>Estado</th>
-                                            <th style={th}>Conciliado</th>
+                                            <th style={th} title="Marcado al cerrar caja contra el resumen del datáfono">Datáfono</th>
+                                            <th style={th} title="Confirmado con el extracto del banco">Banco</th>
                                         </tr>
                                     </thead>
                                     <tbody>
                                         {diasVisibles.map(d => {
                                             const abierto = diaAbierto === d.dia;
-                                            const marcable = d.pagos.length > 0 && !d.conciliado;
+                                            const marcable = confirmable(d);
                                             const mal = d.estado !== 'cuadra' && d.estado !== 'pendiente';
                                             return (
                                                 <React.Fragment key={d.dia}>
@@ -362,7 +367,6 @@ export default function BankReconciliation({ token }) {
                                                         <td onClick={e => e.stopPropagation()}>
                                                             {marcable && (
                                                                 <input type="checkbox" className="uk-checkbox" checked={diasMarcados.has(d.dia)}
-                                                                       title={mal ? 'Ojo: este día no cuadra con el banco' : undefined}
                                                                        onChange={() => alternar(diasMarcados, setDiasMarcados, d.dia)} />
                                                             )}
                                                         </td>
@@ -383,10 +387,17 @@ export default function BankReconciliation({ token }) {
                                                                 ? <span style={{ color: 'var(--tyb-success)' }}>Sí</span>
                                                                 : <span style={{ color: 'var(--tyb-neutral-500)' }}>{d.pagos.filter(p => p.reconciled).length} de {d.pagos.length}</span>}
                                                         </td>
+                                                        <td>
+                                                            {d.pagos.length === 0 ? '' : d.confirmadoBanco
+                                                                ? <span style={{ color: 'var(--tyb-success)', fontWeight: 600 }}>✓</span>
+                                                                : d.pagos.some(p => p.bankReconciledAt)
+                                                                    ? <span style={{ color: 'var(--tyb-neutral-500)' }}>{d.pagos.filter(p => p.bankReconciledAt).length} de {d.pagos.length}</span>
+                                                                    : <span style={{ color: 'var(--tyb-neutral-400)' }}>—</span>}
+                                                        </td>
                                                     </tr>
                                                     {abierto && (
                                                         <tr>
-                                                            <td colSpan="8" style={{ background: 'var(--tyb-neutral-50)', padding: '8px 16px' }}>
+                                                            <td colSpan="9" style={{ background: 'var(--tyb-neutral-50)', padding: '8px 16px' }}>
                                                                 {d.apuntes.length > 0 && (
                                                                     <div style={{ fontSize: '0.78rem', color: 'var(--tyb-neutral-600)', marginBottom: 6 }}>
                                                                         Abonos del banco: {d.apuntes.map(a => `${formatEUR(a.importe)} el ${fmtDia(a.fecha)}`).join(' · ')}
@@ -403,7 +414,14 @@ export default function BankReconciliation({ token }) {
                                                                                     <td style={{ textAlign: 'right', width: 90, fontWeight: 600 }}>{formatEUR(p.amount)}</td>
                                                                                     <td>{p.order ? <Link to={rutaPedido(p.order)}>Pedido #{p.order.orderNum}</Link> : (p.note || '—')}</td>
                                                                                     <td>{p.client || ''}</td>
-                                                                                    <td style={{ color: p.reconciled ? 'var(--tyb-success)' : 'var(--tyb-neutral-400)' }}>{p.reconciled ? 'Conciliado' : 'Sin conciliar'}</td>
+                                                                                    <td style={{ color: p.reconciled ? 'var(--tyb-success)' : 'var(--tyb-danger)' }}>
+                                                                                        {p.reconciled
+                                                                                            ? `Datáfono: ${p.reconciledByName || 'marcado'}${p.reconciledAt ? ` el ${fmtCorto(p.reconciledAt)}` : ''}`
+                                                                                            : 'Datáfono: sin marcar'}
+                                                                                    </td>
+                                                                                    <td style={{ color: p.bankReconciledAt ? 'var(--tyb-success)' : 'var(--tyb-neutral-400)' }}>
+                                                                                        {p.bankReconciledAt ? `Banco ✓${p.bankDate ? ` abono ${fmtDia(p.bankDate)}` : ''}` : 'Banco: sin confirmar'}
+                                                                                    </td>
                                                                                 </tr>
                                                                             ))}
                                                                         </tbody>
@@ -429,8 +447,8 @@ export default function BankReconciliation({ token }) {
                         <div style={{ flex: 1, minWidth: 240, fontSize: '0.85rem' }}>
                             {nada ? <span style={{ color: 'var(--tyb-neutral-500)' }}>Nada marcado</span> : (
                                 <>
-                                    {seleccion.diasSel.length > 0 && <div>Tarjeta: {seleccion.diasSel.length} días ({seleccion.pagosDias} cobros por marcar)</div>}
-                                    {seleccion.marcar.length > 0 && <div>Transferencias ya apuntadas: {seleccion.marcar.length}</div>}
+                                    {seleccion.diasSel.length > 0 && <div>Tarjeta: confirmar {seleccion.diasSel.length} días en el banco ({seleccion.pagosDias} cobros)</div>}
+                                    {seleccion.marcar.length > 0 && <div>Transferencias ya apuntadas por confirmar: {seleccion.marcar.length}</div>}
                                     {seleccion.cobrar.length > 0 && <div>Facturas por cobrar: {seleccion.cobrar.length} ({formatEUR(seleccion.importeCobrar)})</div>}
                                 </>
                             )}
