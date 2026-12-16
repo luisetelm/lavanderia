@@ -985,7 +985,8 @@ export async function crearRectificativa(prisma, {invoiceId, reason, lineIds, co
                 totalTax: neg(totalTax),
                 totalGross: neg(totalGross),
                 docStatus: 'draft',
-                // Nace pendiente: se marcará pagada cuando se devuelva el dinero.
+                // Nace pendiente de devolver; el ajuste del pedido la marca pagada
+                // cuando el dinero se devuelve (o no hay nada que devolver).
                 paid: false,
                 paymentStatus: 'unpaid',
                 notes: String(reason).trim(),
@@ -1111,6 +1112,8 @@ export default async function (fastify) {
                 // ya se están cobrando y cobrarlas en caja las cobraría dos veces.
                 // Las de adeudo devuelto ('sepa_failed') sí salen: hay que cobrarlas.
                 paymentStatus: { notIn: ['paid', 'sepa_processing'] },
+                // Las rectificativas no se cobran (son devoluciones): nunca salen aquí.
+                isRectifying: false,
             };
 
             if (q) {
@@ -1214,6 +1217,11 @@ export default async function (fastify) {
             if (invoice.paid === true || invoice.paymentStatus === 'paid') {
                 return reply.code(400).send({error: 'La factura ya está cobrada'});
             }
+            // Una rectificativa no se cobra: documenta una devolución, que se
+            // registra al ajustar el pedido (POST /orders/:id/adjustments).
+            if (invoice.isRectifying) {
+                return reply.code(400).send({error: 'Una factura rectificativa no se cobra: la devolución se registra al ajustar el pedido'});
+            }
             // Adeudo SEPA lanzado y sin resolver (services/sepa.js): cobrarla ahora la cobraría dos veces
             if (invoice.paymentStatus === 'sepa_processing') {
                 return reply.code(400).send({error: 'Hay un adeudo SEPA en curso: espera a que Stripe lo confirme o lo rechace'});
@@ -1266,8 +1274,8 @@ export default async function (fastify) {
                         }
                     });
 
-                    if (!invoice || invoice.paid === true || invoice.paymentStatus === 'paid') {
-                        continue; // Saltar facturas no encontradas o ya cobradas
+                    if (!invoice || invoice.paid === true || invoice.paymentStatus === 'paid' || invoice.isRectifying) {
+                        continue; // Saltar facturas no encontradas, ya cobradas o rectificativas
                     }
                     if (invoice.paymentStatus === 'sepa_processing') {
                         continue; // Adeudo SEPA en curso (services/sepa.js)

@@ -1093,6 +1093,10 @@ export default async function (fastify, opts) {
             });
 
             const documentos = {rectificativa: null, factura: null};
+            // La rectificativa queda saldada si el dinero se devuelve ahora o si no
+            // hay nada que devolver (lo anulado se compensa con lo añadido). Sólo
+            // queda pendiente con "Dejar pendiente de devolver".
+            const rectificativaSaldada = neto >= 0 || !!settlementMethod;
 
             // ── 2. Lo anulado que ya estaba facturado → rectificativa ──
             // Se agrupan por factura, porque las líneas anuladas pueden venir de
@@ -1117,6 +1121,14 @@ export default async function (fastify, opts) {
                         grossAmount: l.totalPrice,
                     })),
                 });
+                if (rectificativaSaldada) {
+                    await prisma.invoices.update({
+                        where: {id: documentos.rectificativa.id},
+                        data: {paid: true, paymentStatus: 'paid'},
+                    });
+                    documentos.rectificativa.paid = true;
+                    documentos.rectificativa.paymentStatus = 'paid';
+                }
             }
 
             // ── 3. Lo añadido → factura nueva, sólo si el pedido ya estaba facturado ──
