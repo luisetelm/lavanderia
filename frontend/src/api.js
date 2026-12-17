@@ -13,11 +13,18 @@ async function request(path, token, opts = {}) {
         headers['Content-Type'] = 'application/json';
     }
     if (token) headers['Authorization'] = `Bearer ${token}`;
+    // Quién atiende en este equipo (context/OperatorContext.jsx): es el autor de lo que se haga.
+    const operatorId = operadorGuardado()?.id;
+    if (token && operatorId) headers['X-Operator-Id'] = String(operatorId);
     const res = await fetch(`${API_BASE}${path}`, {
         ...opts, headers,
     });
     if (!res.ok) {
         const err = await res.json().catch(() => ({}));
+        // Ficharme: hay que elegir quién atiende (428) o fichar la entrada (423).
+        if (res.status === 428 || res.status === 423) {
+            window.dispatchEvent(new CustomEvent('ficharme-bloqueo', {detail: err}));
+        }
         if (res.status === 401) {
             // Emitir un evento personalizado cuando se recibe un 401
             window.dispatchEvent(new CustomEvent('unauthorized'));
@@ -30,6 +37,53 @@ async function request(path, token, opts = {}) {
     }
 
     return res.json();
+}
+
+// ─── Ficharme: quién atiende y si ha fichado ─────────────────────────────────
+
+export const OPERADOR_KEY = 'operator';
+
+/** Añade X-Operator-Id a las cabeceras de un fetch hecho a mano. */
+function conOperador(headers) {
+    const id = operadorGuardado()?.id;
+    return id ? {...headers, 'X-Operator-Id': String(id)} : headers;
+}
+
+export function operadorGuardado() {
+    try {
+        return JSON.parse(localStorage.getItem(OPERADOR_KEY) || 'null');
+    } catch {
+        return null;
+    }
+}
+
+/** Al cerrar sesión, el equipo deja de tener a nadie atendiendo. */
+export function olvidarOperador() {
+    localStorage.removeItem(OPERADOR_KEY);
+}
+
+export function fetchFicharmeStatus(token) {
+    return request('/ficharme/status', token);
+}
+
+export function fetchFicharmeOperators(token) {
+    return request('/ficharme/operators', token);
+}
+
+export function fetchFicharmePairing(token) {
+    return request('/ficharme/pairing', token);
+}
+
+export function saveFicharmePairing(token, userId, personId) {
+    return request(`/ficharme/pairing/${userId}`, token, {method: 'PUT', body: JSON.stringify({personId})});
+}
+
+export function saveFicharmeSettings(token, settings) {
+    return request('/ficharme/settings', token, {method: 'PUT', body: JSON.stringify(settings)});
+}
+
+export function syncFicharme(token) {
+    return request('/ficharme/sync', token, {method: 'POST'});
 }
 
 export function login(email, password) {
@@ -194,9 +248,9 @@ export function facturarPedido(token, orderId) {
 
 export async function updateOrder(token, taskId, data) {
     const res = await fetch(`/api/orders/${taskId}`, {
-        method: 'PATCH', headers: {
+        method: 'PATCH', headers: conOperador({
             Authorization: `Bearer ${token}`, 'Content-Type': 'application/json',
-        }, body: JSON.stringify(data),
+        }), body: JSON.stringify(data),
     });
     if (!res.ok) throw await res.json();
 
@@ -221,10 +275,10 @@ export function bulkUpdateOrderStatus(token, ids, status, sendSMS = false) {
 export async function updateOrderLine(token, lineId, data) {
     const res = await fetch(`/api/orders/lines/${lineId}`, {
         method: 'PATCH',
-        headers: {
+        headers: conOperador({
             Authorization: `Bearer ${token}`,
             'Content-Type': 'application/json',
-        },
+        }),
         body: JSON.stringify(data),
     });
     if (!res.ok) throw await res.json();
@@ -235,10 +289,10 @@ export async function updateOrderLine(token, lineId, data) {
 export async function addLineAnnotation(token, lineId, data) {
     const res = await fetch(`/api/orders/lines/${lineId}/annotations`, {
         method: 'POST',
-        headers: {
+        headers: conOperador({
             Authorization: `Bearer ${token}`,
             'Content-Type': 'application/json',
-        },
+        }),
         body: JSON.stringify(data),
     });
     if (!res.ok) throw await res.json();
@@ -790,7 +844,7 @@ export async function sendMediaMessage(token, { file, conversationId, caption, c
 
     const res = await fetch(`${API_BASE}/messages/send-media`, {
         method: 'POST',
-        headers: { 'Authorization': `Bearer ${token}` },
+        headers: conOperador({ 'Authorization': `Bearer ${token}` }),
         body: formData,
     });
     const data = await res.json();

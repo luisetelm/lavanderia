@@ -391,6 +391,31 @@ model User {
   sepaMandates        SepaMandate[] @relation("client_sepa_mandates")
   proformas           Proforma[]    @relation("client_proformas")       // sql/030
   proformasCreated    Proforma[]    @relation("creator_proformas")
+  // Ficharme (sql/043): la persona de Ficharme que es este usuario y si es la cuenta
+  // compartida del mostrador (con ella se elige quién atiende).
+  ficharmePersonId    String?       @unique @map("ficharme_person_id") @db.Uuid
+  sharedLogin         Boolean       @default(false) @map("shared_login")
+  presence            StaffPresence?
+}
+
+// Último estado conocido en Ficharme de cada persona (sql/043, services/ficharme.js).
+model StaffPresence {
+  userId   Int       @id @map("user_id")
+  state    String    @db.VarChar(10) // working | on_break | off
+  since    DateTime? @db.Timestamptz(6)
+  syncedAt DateTime  @default(now()) @map("synced_at") @db.Timestamptz(6)
+  source   String    @default("sync") @db.VarChar(10) // webhook | sync
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("staff_presence")
+}
+
+// Avisos de Ficharme ya procesados (sql/043).
+model FicharmeEvent {
+  id         String   @id @db.Uuid
+  receivedAt DateTime @default(now()) @map("received_at") @db.Timestamptz(6)
+
+  @@map("ficharme_events")
 }
 
 // Órdenes de domiciliación SEPA firmadas en Stripe (sql/026, services/sepa.js).

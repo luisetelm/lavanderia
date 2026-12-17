@@ -10,6 +10,7 @@ import UIkit from 'uikit';
 import { normalizarTelefono, esTelefonoValido, TELEFONO_AYUDA } from '../utils/telefono.js';
 import { rutaPedido } from '../utils/rutas.js';
 import { pasoDeCampo, EVENTO_VALIDAR } from '../utils/pasosTPV.js';
+import { useOperator } from '../context/OperatorContext.jsx';
 
 // Barra flotante del pedido en curso. En cualquier ruta muestra el resumen y
 // permite validar o descartar; fuera del POS además se puede desplegar para
@@ -17,6 +18,8 @@ import { pasoDeCampo, EVENTO_VALIDAR } from '../utils/pasosTPV.js';
 // así que la barra queda compacta (solo resumen y acciones).
 export default function DraftOrderBanner({ token, worker }) {
     const draft = useDraftOrder();
+    // En el mostrador compartido, el pedido es de quien atiende (Ficharme).
+    const operador = useOperator()?.operator;
     const navigate = useNavigate();
     const location = useLocation();
     const bannerRef = useRef(null);
@@ -177,7 +180,7 @@ export default function DraftOrderBanner({ token, worker }) {
             if (quickClient.email) payload.clientEmail = quickClient.email;
         }
 
-        payload.workerId = worker.id;
+        payload.workerId = operador?.id ?? worker.id;
 
         // Si el cliente no tiene preferencia de notificación, preguntar
         if (selectedUser && !selectedUser.notifyChannel) {

@@ -1,0 +1,138 @@
+/* Barra de quién atiende y aviso de Ficharme (FicharmeBar.jsx) */
+
+.fichar-barra {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 16px;
+    margin: 0 0 12px;
+    padding: 8px 14px;
+    background: var(--tyb-surface);
+    border: var(--tyb-border-width) solid var(--tyb-border);
+    border-radius: var(--tyb-radius-md);
+    font-size: var(--tyb-text-sm);
+    color: var(--tyb-text);
+}
+
+.fichar-barra.aviso {
+    background: var(--tyb-warning-soft);
+    border-color: var(--tyb-warning);
+}
+
+.fichar-barra-quien {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.fichar-barra-cambiar {
+    border: none;
+    background: none;
+    padding: 0;
+    color: var(--tyb-link);
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+.fichar-barra-aviso {
+    display: flex;
+    flex: 1;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+    font-weight: 600;
+}
+
+.fichar-punto {
+    display: inline-block;
+    flex: none;
+    width: 10px;
+    height: 10px;
+    border-radius: var(--tyb-radius-full);
+    background: var(--tyb-neutral-300);
+}
+.fichar-punto.ok { background: var(--tyb-success); }
+.fichar-punto.pausa { background: var(--tyb-warning); }
+.fichar-punto.fuera { background: var(--tyb-danger); }
+.fichar-punto.sin { background: var(--tyb-neutral-300); }
+
+/* Selector de quién atiende */
+
+.fichar-picker-fondo {
+    position: fixed;
+    inset: 0;
+    z-index: 1100;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    background: rgb(15 23 42 / 0.6);
+}
+
+.fichar-picker {
+    width: min(720px, 100%);
+    max-height: 100%;
+    overflow: auto;
+    padding: 24px;
+    background: var(--tyb-surface);
+    border-radius: var(--tyb-radius-lg);
+    box-shadow: var(--tyb-shadow-lg);
+}
+
+.fichar-picker h2 {
+    margin: 0 0 4px;
+    font-family: var(--tyb-font-display);
+    font-size: var(--tyb-text-3xl);
+    color: var(--tyb-text);
+}
+
+.fichar-picker-ayuda {
+    margin: 0 0 16px;
+    color: var(--tyb-text-muted);
+}
+
+.fichar-picker-rejilla {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 12px;
+}
+
+.fichar-picker-nombre {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    min-height: 96px;
+    padding: 14px 10px;
+    border: var(--tyb-border-width) solid var(--tyb-border);
+    border-radius: var(--tyb-radius-md);
+    background: var(--tyb-surface);
+    font: inherit;
+    font-size: var(--tyb-text-lg);
+    font-weight: 600;
+    color: var(--tyb-text);
+    cursor: pointer;
+    transition: border-color var(--tyb-duration-fast) var(--tyb-ease), background var(--tyb-duration-fast) var(--tyb-ease);
+}
+.fichar-picker-nombre:hover,
+.fichar-picker-nombre:focus-visible {
+    border-color: var(--tyb-primary);
+    background: var(--tyb-brand-50);
+}
+.fichar-picker-nombre.activo {
+    border-color: var(--tyb-primary);
+}
+.fichar-picker-nombre small {
+    font-size: var(--tyb-text-xs);
+    font-weight: 400;
+    color: var(--tyb-text-muted);
+}
+
+.fichar-picker-cerrar {
+    margin-top: 16px;
+}

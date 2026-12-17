@@ -26,6 +26,8 @@ import campaignsRoutes from './routes/campaigns.js';
 import clientPricesRoutes from './routes/clientPrices.js';
 import promotionsRoutes from './routes/promotions.js';
 import publicRoutes from './routes/public.js';
+import ficharmeRoutes, { ficharmeWebhookRoutes } from './routes/ficharme.js';
+import * as ficharme from './services/ficharme.js';
 import fastifyStatic from '@fastify/static';import multipart from '@fastify/multipart';
 import path from 'path';
 import cron from 'node-cron';
@@ -48,7 +50,7 @@ app.decorate('prisma', prisma);
 
 app.addHook('onRequest', async (request, reply) => {
     reply.header('Access-Control-Allow-Origin', '*');
-    reply.header('Access-Control-Allow-Headers', 'Authorization,Content-Type');
+    reply.header('Access-Control-Allow-Headers', 'Authorization,Content-Type,X-Operator-Id');
     reply.header('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
     if (request.raw.method === 'OPTIONS') {
         reply.code(204).send();
@@ -58,7 +60,7 @@ app.addHook('onRequest', async (request, reply) => {
 
 // JWT middleware
 app.addHook('preHandler', async (request, reply) => {
-    const publicPrefixes = ['/api/auth/login', '/api/auth/register', '/api/auth/forgot-password', '/api/auth/reset-password', '/invoices_pdfs/', '/uploads/', '/api/stripe/webhook', '/api/portal/', '/api/public/', '/api/whatsapp/webhook', '/api/google/callback', '/api/qz/'];
+    const publicPrefixes = ['/api/auth/login', '/api/auth/register', '/api/auth/forgot-password', '/api/auth/reset-password', '/invoices_pdfs/', '/uploads/', '/api/stripe/webhook', '/api/portal/', '/api/public/', '/api/whatsapp/webhook', '/api/google/callback', '/api/qz/', '/api/ficharme/webhook'];
     if (publicPrefixes.some(p => request.url.startsWith(p))) return;
     const auth = request.headers.authorization;
     if (!auth || !auth.startsWith('Bearer ')) {
@@ -77,7 +79,7 @@ app.addHook('preHandler', async (request, reply) => {
     try {
         const dbUser = await prisma.user.findUnique({
             where: { id: request.user.userId },
-            select: { isActive: true, role: true },
+            select: { isActive: true, role: true, sharedLogin: true },
         });
         if (!dbUser) {
             return reply.status(401).send({ error: 'Usuario no encontrado' });
@@ -87,8 +89,19 @@ app.addHook('preHandler', async (request, reply) => {
         }
         // Mantener el rol sincronizado con la base de datos
         request.user.role = dbUser.role;
+        // Quién atiende (X-Operator-Id): pasa a ser el autor de lo que se haga.
+        await ficharme.resolveOperator(prisma, request, dbUser);
     } catch (e) {
         return reply.status(500).send({ error: 'Error verificando la sesión' });
+    }
+
+    // Con el bloqueo de Ficharme activo, sin fichar no se escribe nada (services/ficharme.js).
+    try {
+        const blocked = await ficharme.gate(prisma, request);
+        if (blocked) return reply.status(blocked.status).send(blocked.body);
+    } catch (e) {
+        // Si falla la comprobación, se deja trabajar.
+        request.log.error(e, '[Ficharme] comprobando el fichaje');
     }
 });
 
@@ -121,6 +134,8 @@ app.register(qzRoutes, {prefix: '/api/qz'});
 app.register(printJobsRoutes, {prefix: '/api/print-jobs'});
 app.register(campaignsRoutes, {prefix: '/api/campaigns'});
 app.register(promotionsRoutes, {prefix: '/api/promotions'}); // promociones por tramos (sql/041)
+app.register(ficharmeRoutes, {prefix: '/api/ficharme'}); // quién atiende y si ha fichado (sql/043)
+app.register(ficharmeWebhookRoutes, {prefix: '/api/ficharme'}); // sin token, firmado
 app.register(publicRoutes, {prefix: '/api/public'}); // sin token: precios para la web pública
 
 // Servir la carpeta de PDFs de facturas de forma pública
@@ -152,6 +167,17 @@ app.post('/api/invoices/generate-monthly', async (req, reply) => {
         return reply.status(500).send({ error: err.message || 'Error generando facturas mensuales' });
     }
 });
+
+// Cron: estado de Ficharme cada 3 minutos, por si se pierde algún webhook.
+if (ficharme.configured()) {
+    cron.schedule('*/3 * * * *', async () => {
+        try {
+            await ficharme.sync(prisma);
+        } catch (err) {
+            console.error('[Cron] Error sincronizando Ficharme:', err.message);
+        }
+    });
+}
 
 // Cron: facturación automática mensual - día 5 de cada mes a las 8:00 AM
 cron.schedule('0 8 5 * *', async () => {

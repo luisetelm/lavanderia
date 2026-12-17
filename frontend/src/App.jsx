@@ -56,9 +56,12 @@ import PortalOrders from './pages/portal/PortalOrders.jsx';
 import PortalOrderDetail from './pages/portal/PortalOrderDetail.jsx';
 import PortalInvoices from './pages/portal/PortalInvoices.jsx';
 import PortalSepaResult from './pages/portal/PortalSepaResult.jsx';
-import { fetchMe } from './api.js';
+import { fetchMe, olvidarOperador } from './api.js';
 import ChatWidget from './components/chat/ChatWidget.jsx';
 import { MessagesProvider } from './context/MessagesContext.jsx';
+import { OperatorProvider } from './context/OperatorContext.jsx';
+import FicharmeBar, { OperatorPicker } from './components/FicharmeBar.jsx';
+import FicharmeSettings from './pages/FicharmeSettings.jsx';
 
 
 function PortalApp() {
@@ -139,6 +142,7 @@ export default function App() {
     };
 
     const handleLogout = () => {
+        olvidarOperador();
         setToken('');
         setUser(null);
         localStorage.removeItem('token');
@@ -174,7 +178,7 @@ export default function App() {
     const [adminMenuOpen, setAdminMenuOpen] = useState(false);
 
     // Mantener menú admin abierto si la ruta actual es de administración
-    const adminPaths = ['/ventas', '/estadisticas', '/resenas', '/caja', '/conciliacion', '/stripe', '/horario', '/itinerarios', '/recursos', '/accesos', '/campanas', '/promociones', '/tracking/supervision'];
+    const adminPaths = ['/ventas', '/estadisticas', '/resenas', '/caja', '/conciliacion', '/stripe', '/horario', '/itinerarios', '/recursos', '/accesos', '/ficharme', '/campanas', '/promociones', '/tracking/supervision'];
     useEffect(() => {
         if (adminPaths.some(p => location.pathname.startsWith(p))) {
             setAdminMenuOpen(true);
@@ -205,8 +209,10 @@ export default function App() {
     return (<AuthRedirect>
         <DraftOrderProvider token={token}>
         <MessagesProvider token={token} user={user}>
+        <OperatorProvider token={token}>
         <div className="app-layout">
             <ScanCapture />
+            <OperatorPicker />
             <DialogHost />
             <DatosFacturaHost />
             <PrintQueueWatcher token={token} />
@@ -266,6 +272,7 @@ export default function App() {
                                         <li><NavLink to="/itinerarios"><span uk-icon="icon: settings; ratio: 0.8"></span> Itinerarios</NavLink></li>
                                         <li><NavLink to="/recursos"><span uk-icon="icon: cog; ratio: 0.8"></span> Recursos</NavLink></li>
                                         <li><NavLink to="/accesos"><span uk-icon="icon: sign-in; ratio: 0.8"></span> Accesos</NavLink></li>
+                                        <li><NavLink to="/ficharme"><span uk-icon="icon: clock; ratio: 0.8"></span> Ficharme</NavLink></li>
                                     </ul>
                                 )}
                             </li>
@@ -295,6 +302,7 @@ export default function App() {
                 </div>
             </nav>
             <AppMain>
+                <FicharmeBar />
                 <ErrorBoundary>
                 <Routes>
                     {/* El trabajador entra directo al taller: un panel de métricas no
@@ -334,6 +342,7 @@ export default function App() {
                     <Route path="/recursos" element={<ResourceConfig token={token}/>}/>
                     <Route path="/impresion" element={<PrintSettings token={token}/>}/>
                     <Route path="/accesos" element={soloAdmin(<LoginLogs token={token}/>)}/>
+                    <Route path="/ficharme" element={soloAdmin(<FicharmeSettings token={token}/>)}/>
                     <Route path="*" element={<div style={{padding: 40, textAlign: 'center'}}>Ruta no encontrada</div>}/>
                     {/* Con sesión iniciada, /login no tiene sentido: al inicio del rol */}
                     <Route path="/login" element={<Navigate to={homePath} replace/>}/>
@@ -344,6 +353,7 @@ export default function App() {
             {/* Chat flotante: mensajes de clientes sobre cualquier pantalla (sólo admin/cajero) */}
             <ChatWidget />
         </div>
+        </OperatorProvider>
         </MessagesProvider>
         </DraftOrderProvider>
     </AuthRedirect>);
